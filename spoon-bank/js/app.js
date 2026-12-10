@@ -1,0 +1,676 @@
+/* Spoon Bank app logic.
+   Sections: helpers, state & storage, cloud sync (only inside Claude), forecasting,
+   planning, graphics, views, actions, voice, sample data, settings, boot.
+   Numbers that shape the forecast and plan live in js/config.js. */
+(function(){
+'use strict';
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+function h(tag, attrs, ...kids){
+  const el = document.createElement(tag);
+  if (attrs) for (const k in attrs){
+    const v = attrs[k];
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'html') el.innerHTML = v; // static markup only
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()){ if (c == null || c === false) continue; el.append(c.nodeType ? c : document.createTextNode(String(c))); }
+  return el;
+}
+const LV = ['low','medium','high'];
+const LVL_NAME = {low:'Low',medium:'Medium',high:'High'};
+const clamp = (x,a,b) => Math.max(a, Math.min(b, x));
+const mean = a => a.length ? a.reduce((s,x)=>s+x,0)/a.length : 0;
+const sd = a => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(a.reduce((s,x)=>s+(x-m)*(x-m),0)/(a.length-1)); };
+const r100 = x => Math.round(x/100)*100;
+const npr = n => 'NPR ' + Math.round(n).toLocaleString('en-IN');
+const pad = n => String(n).padStart(2,'0');
+const keyOf = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parseKey = k => { const [y,m,d] = k.split('-').map(Number); return new Date(y, m-1, d); };
+const todayKey = () => keyOf(new Date());
+const addDays = (k, n) => { const d = parseKey(k); d.setDate(d.getDate()+n); return keyOf(d); };
+const dayDiff = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 86400000);
+const WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const WD_LONG = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const wdOf = k => parseKey(k).getDay();
+const levelOfSpoons = s => s >= CONFIG.highAt ? 'high' : s >= CONFIG.mediumAt ? 'medium' : 'low';
+function spoonsOf(c){
+  const e = c.energy, p = c.pain, f = c.focus; // 1..3
+  const W = CONFIG.spoonWeights;
+  const score = W.energy*e + W.pain*(4-p) + W.focus*f; // 1..3 when weights add up to 1
+  return clamp(Math.round(1 + (score-1)*4.5), 1, 10);
+}
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(()=>t.classList.remove('show'), 2600); }
+
+/* ---------- state ---------- */
+const LKEY = 'spoonbank:v1';
+const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, buffer:0, overrides:{}, sample:false, updatedAt:0});
+let state = { checkins:{}, settings: defaultSettings() };
+function cleanCheckin(o){
+  if (!o || typeof o !== 'object') return null;
+  const n = v => clamp(Math.round(Number(v)||2),1,3);
+  const c = { date:String(o.date||''), energy:n(o.energy), pain:n(o.pain), focus:n(o.focus), source: o.source === 'voice' ? 'voice' : 'tap', at:Number(o.at)||0 };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(c.date)) return null;
+  return c;
+}
+function cleanSettings(o){
+  const d = defaultSettings();
+  if (!o || typeof o !== 'object') return d;
+  const num = (v, def) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : def; };
+  const ov = {};
+  if (o.overrides && typeof o.overrides === 'object') for (const k in o.overrides){ if (/^\d{4}-\d{2}-\d{2}$/.test(k) && ['work','light','rest'].includes(o.overrides[k])) ov[k] = o.overrides[k]; }
+  return { name: String(o.name||'').slice(0,40), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), overrides: ov, sample: !!o.sample, updatedAt: Number(o.updatedAt)||0 };
+}
+function loadLocal(){
+  try{
+    const raw = localStorage.getItem(LKEY);
+    if (!raw) return;
+    const o = JSON.parse(raw);
+    const cs = {};
+    if (o && o.checkins) for (const k in o.checkins){ const c = cleanCheckin(o.checkins[k]); if (c) cs[c.date] = c; }
+    state = { checkins: cs, settings: cleanSettings(o && o.settings) };
+  }catch(e){ /* start fresh */ }
+}
+function saveLocal(){ try{ localStorage.setItem(LKEY, JSON.stringify(state)); }catch(e){} }
+function pruneOverrides(){
+  const t = todayKey(); const ov = state.settings.overrides;
+  for (const k in ov) if (k < t) delete ov[k];
+}
+
+/* ---------- cloud sync (private to this person) ---------- */
+let cloud = null;
+function setSync(s){
+  const el = $('#sync');
+  el.textContent = s === 'synced' ? 'Synced to your account' : s === 'syncing' ? 'Syncing…' : s === 'error' ? 'Saved on this device (sync paused)' : 'Saved on this device';
+}
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')), ms))]);
+async function connectCloud(){
+  try{
+    if (!window.claude || !claude.use) return;
+    const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+    if (!db || !user) return;
+    const id = await user.id();
+    if (!id) return;
+    const col = db.collection('data/users/'+id+'/lists/checkins');
+    const sdoc = db.collection('data/users/'+id).doc('settings');
+    setSync('syncing');
+    const [cs, ss] = await withTimeout(Promise.all([col.get(), sdoc.get()]), 10000);
+    const authoritative = !cs.metadata.fromCache;
+    const remoteDates = new Set();
+    for (const d of cs.docs){
+      const c = cleanCheckin(d.data()); if (!c) continue;
+      remoteDates.add(c.date);
+      const local = state.checkins[c.date];
+      if (!local || c.at > local.at) state.checkins[c.date] = c;
+    }
+    let localSettingsNewer = state.settings.updatedAt > 0;
+    if (ss.exists){
+      const rs = cleanSettings(ss.data());
+      if (rs.updatedAt >= state.settings.updatedAt){ state.settings = rs; localSettingsNewer = false; }
+    }
+    cloud = { col, sdoc };
+    pruneOverrides(); saveLocal(); render();
+    if (authoritative){
+      for (const k of Object.keys(state.checkins)){
+        if (!remoteDates.has(k)) await col.doc(k).set({...state.checkins[k]});
+      }
+      if (localSettingsNewer && !ss.metadata.fromCache) await sdoc.set({...state.settings, overrides:{...state.settings.overrides}});
+    }
+    setSync('synced');
+  }catch(e){ setSync(cloud ? 'error' : 'device'); }
+}
+function cloudSetCheckin(c){
+  if (!cloud) return;
+  setSync('syncing');
+  cloud.col.doc(c.date).set({...c}).then(()=>setSync('synced'), ()=>setSync('error'));
+}
+let settingsTimer = null;
+function saveSettings(){
+  state.settings.updatedAt = Date.now();
+  saveLocal();
+  if (!cloud) return;
+  clearTimeout(settingsTimer);
+  settingsTimer = setTimeout(()=>{
+    setSync('syncing');
+    cloud.sdoc.set({...state.settings, overrides:{...state.settings.overrides}}).then(()=>setSync('synced'), ()=>setSync('error'));
+  }, 600);
+}
+async function cloudReplaceAll(){
+  if (!cloud) return;
+  setSync('syncing');
+  try{
+    const snap = await cloud.col.get();
+    for (const d of snap.docs){ if (!state.checkins[d.id]) await cloud.col.doc(d.id).delete(); }
+    for (const k of Object.keys(state.checkins)) await cloud.col.doc(k).set({...state.checkins[k]});
+    await cloud.sdoc.set({...state.settings, overrides:{...state.settings.overrides}});
+    setSync('synced');
+  }catch(e){ setSync('error'); }
+}
+
+/* ---------- forecasting ---------- */
+function S(k){ const c = state.checkins[k]; return c ? spoonsOf(c) : null; }
+function model(){
+  const t = todayKey();
+  const dates = Object.keys(state.checkins).filter(k => k <= t).sort();
+  const n = dates.length;
+  if (!n) return null;
+  const in28 = dates.filter(k => dayDiff(k, t) <= 28);
+  const m = mean((in28.length ? in28 : dates).map(S));
+  const recent = dates.slice(-7);
+  let wsum = 0, vsum = 0;
+  recent.slice().reverse().forEach((k,i) => { const w = Math.pow(CONFIG.recentDecay, i); wsum += w; vsum += w*S(k); });
+  const ewm = vsum / wsum;
+  let s = sd(dates.slice(-14).map(S));
+  if (n < 3) s = 2.5;
+  s = Math.max(s, 1);
+  const wdVals = Array.from({length:7}, () => []);
+  dates.filter(k => dayDiff(k, t) <= 56).forEach(k => wdVals[wdOf(k)].push(S(k)));
+  const eff = wdVals.map(v => v.length ? (mean(v) - m) * v.length / (v.length + 2) : 0);
+  const deltas = [];
+  for (const k of dates){
+    const a = S(addDays(k,-1)), b = S(addDays(k,-2));
+    if (a != null && b != null && a >= CONFIG.highAt && b >= CONFIG.highAt) deltas.push(S(k) - (a+b)/2);
+  }
+  const crashAdj = (deltas.reduce((x,y)=>x+y,0) + CONFIG.crashPrior) / (deltas.length + 1);
+  return { n, m, ewm, sd:s, eff, crashAdj, crashCount:deltas.length, scarcity: n < 7 ? (7-n)*0.3 : 0 };
+}
+function predict(H){
+  const M = model(); if (!M) return [];
+  const t = todayKey(); const seq = {}; const out = [];
+  for (let k = 0; k < H; k++){
+    const d = addDays(t, k);
+    const actual = S(d);
+    if (actual != null){
+      seq[d] = actual;
+      out.push({ date:d, k, spoons:actual, actual:true, conf:'checked', lo:actual, hi:actual, reasons:['You checked in today with '+actual+' of 10 spoons.'] });
+      continue;
+    }
+    const reasons = [];
+    let base = M.m + (M.ewm - M.m) * Math.pow(CONFIG.reversion, k);
+    if (k <= 1) reasons.push('Your recent check-ins average about ' + Math.round(M.ewm) + ' spoons.');
+    else reasons.push('Further ahead, we lean toward your usual level of about ' + Math.round(M.m) + ' spoons.');
+    const e = M.eff[wdOf(d)];
+    if (Math.abs(e) >= CONFIG.weekdayEffectMin){ base += e; reasons.push(WD_LONG[wdOf(d)] + 's usually run ' + (e > 0 ? 'higher' : 'lower') + ' for you.'); }
+    const p1 = seq[addDays(d,-1)] ?? S(addDays(d,-1)), p2 = seq[addDays(d,-2)] ?? S(addDays(d,-2));
+    if (p1 != null && p2 != null && p1 >= CONFIG.highAt && p2 >= CONFIG.highAt){
+      base += M.crashAdj;
+      reasons.push(M.crashCount >= 2
+        ? 'After two strong days in a row, you’ve usually dropped about ' + Math.max(1, Math.round(-M.crashAdj)) + ' spoons.'
+        : 'Two strong days in a row often lead to a dip, so we plan a little lower.');
+    }
+    const p = clamp(Math.round(base), 1, 10);
+    const u = Math.min(M.sd * (0.5 + 0.35*k), M.sd * 1.05 + (M.n < 14 ? 0.8 : 0)) + M.scarcity; // further out, fall back on your usual weekly pattern
+    const conf = u < CONFIG.highConfidenceBelow ? 'high' : u < CONFIG.mediumConfidenceBelow ? 'medium' : 'uncertain';
+    if (conf === 'uncertain') reasons.push('This is harder to predict, so we plan a buffer.');
+    else if (k >= 3) reasons.push('Based mostly on your usual weekly pattern.');
+    if (M.n < 7) reasons.push('Only ' + M.n + ' check-in' + (M.n === 1 ? '' : 's') + ' so far. The forecast sharpens as you add more.');
+    seq[d] = p;
+    out.push({ date:d, k, spoons:p, actual:false, conf, lo:clamp(Math.round(p-u),1,10), hi:clamp(Math.round(p+u),1,10), reasons });
+  }
+  return out;
+}
+
+/* ---------- planning ---------- */
+const TYPE = {
+  work:{ pill:'Work', title:'Focus work', note:'Your best window for paid work. Tackle the big task.' },
+  light:{ pill:'Light work', title:'Light work & replies', note:'Keep commitments small and easy to move.' },
+  rest:{ pill:'Planned rest', title:'Planned rest', note:'Rest is in the plan, so it doesn’t cost you a client.' }
+};
+function plan(){
+  const days = predict(7);
+  if (!days.length) return null;
+  const st = state.settings;
+  const types = [];
+  for (const d of days){
+    let type = d.spoons >= CONFIG.highAt ? 'work' : d.spoons >= CONFIG.mediumAt ? 'light' : 'rest';
+    const why = [];
+    if (type === 'work') why.push('Forecast: ' + d.spoons + ' of 10 spoons, a strong day.');
+    if (type === 'light') why.push('Forecast: ' + d.spoons + ' of 10 spoons, a middle day.');
+    if (type === 'rest') why.push('Forecast: ' + d.spoons + ' of 10 spoons, a low day.');
+    if (type === 'work' && d.conf === 'uncertain'){ type = 'light'; why.push('We’re not sure enough to pack this day.'); }
+    const n = types.length;
+    if (type === 'work' && CONFIG.maxWorkDaysInARow > 0 && n >= CONFIG.maxWorkDaysInARow && types.slice(-CONFIG.maxWorkDaysInARow).every(t => t.type === 'work')){ type = 'light'; why.push('Third strong day in a row: we pace it to avoid a crash.'); }
+    const suggested = type;
+    const ov = st.overrides[d.date];
+    if (ov && ov !== type){ type = ov; why.push('You changed this from “' + TYPE[suggested].pill + '”.'); }
+    types.push({ ...d, type, suggested, overridden: !!(ov && ov !== suggested), why: why.concat(d.reasons) });
+  }
+  const earn = st.dailyEarn;
+  const HW = CONFIG.hardDayChance;
+  const hardW = d => d.type === 'rest' ? HW.rest : d.type === 'light' ? (d.conf === 'uncertain' ? HW.uncertainLight : HW.light) : HW.work;
+  const hard = types.reduce((s,d)=>s+hardW(d),0);
+  const needed = r100(hard * earn);
+  const gap = Math.max(0, needed - st.buffer);
+  const w = d => d.type === 'work' ? CONFIG.saveShare.work : d.type === 'light' ? CONFIG.saveShare.light : 0;
+  const wsum = types.reduce((s,d)=>s+w(d),0);
+  let capped = false;
+  for (const d of types){
+    let save = wsum ? r100(gap * w(d) / wsum) : 0;
+    const cap = r100(earn * (d.type === 'work' ? CONFIG.maxSaveShare.work : CONFIG.maxSaveShare.light));
+    if (save > cap){ save = cap; capped = true; }
+    d.save = save;
+  }
+  let bal = st.buffer;
+  for (const d of types){
+    if (d.type === 'rest'){ d.covered = bal >= earn; d.short = Math.max(0, earn - bal); bal = Math.max(0, bal - earn); }
+    else bal += d.save;
+  }
+  const counts = { work:0, light:0, rest:0 };
+  types.forEach(d => counts[d.type]++);
+  return { days:types, needed, gap, capped, planned: types.reduce((s,d)=>s+d.save,0), counts };
+}
+
+/* ---------- graphics ---------- */
+function spoonSvg(filled){
+  const ns = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(ns,'svg'); s.setAttribute('viewBox','0 0 24 64'); s.setAttribute('aria-hidden','true');
+  const fill = filled ? 'currentColor' : 'none';
+  const op = filled ? '1' : '0.45';
+  const e = document.createElementNS(ns,'ellipse'); e.setAttribute('cx','12'); e.setAttribute('cy','14'); e.setAttribute('rx','9'); e.setAttribute('ry','12');
+  const r = document.createElementNS(ns,'rect'); r.setAttribute('x','10'); r.setAttribute('y','25'); r.setAttribute('width','4'); r.setAttribute('height','36'); r.setAttribute('rx','2');
+  for (const el of [e,r]){ el.setAttribute('fill', fill); el.setAttribute('stroke','currentColor'); el.setAttribute('stroke-width','2'); el.setAttribute('opacity', op); s.append(el); }
+  return s;
+}
+function spoonRow(n){ const w = h('div',{class:'spoons', role:'img', 'aria-label': n + ' of 10 spoons'}); for (let i=1;i<=10;i++) w.append(spoonSvg(i<=n)); return w; }
+const ICON = {
+  high:'<svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="6.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M17 2.5v4.5M17 27v4.5M2.5 17H7M27 17h4.5M6.7 6.7l3.2 3.2M24.1 24.1l3.2 3.2M6.7 27.3l3.2-3.2M24.1 9.9l3.2-3.2"/></g></svg>',
+  medium:'<svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="13" cy="13" r="5.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M13 2v3M2 13h3M5.2 5.2l2.1 2.1M20.8 5.2l-2.1 2.1"/></g><path d="M11 28h15a5 5 0 0 0 0-10 7 7 0 0 0-13 2.5A3.8 3.8 0 0 0 11 28z" fill="var(--surface-2)" stroke="currentColor" stroke-width="2"/></svg>',
+  low:'<svg viewBox="0 0 34 34" aria-hidden="true"><path d="M9 25h17a6 6 0 0 0 0-12 8.5 8.5 0 0 0-16 3A4.5 4.5 0 0 0 9 25z" fill="none" stroke="currentColor" stroke-width="2.2"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 28.5l-1 3M18 28.5l-1 3M24 28.5l-1 3"/></g></svg>',
+  uncertain:'<svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 26h18a6.5 6.5 0 0 0 0-13 9 9 0 0 0-17 3.2A5 5 0 0 0 8 26z" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>'
+};
+function chart(){
+  const t = todayKey();
+  const fc = predict(3).filter(d => !d.actual);
+  const start = addDays(t, -20);
+  const cols = [];
+  for (let i = 0; i < 21; i++){ const k = addDays(start, i); cols.push({ k, v:S(k), kind:'past' }); }
+  fc.forEach(d => { if (d.date === t) cols[20] = { k:t, v:d.spoons, lo:d.lo, hi:d.hi, kind:'fc' }; else cols.push({ k:d.date, v:d.spoons, lo:d.lo, hi:d.hi, kind:'fc' }); });
+  const W = 720, H = 230, L = 34, R = 10, T = 14, B = 34;
+  const cw = (W - L - R) / cols.length, y = v => T + (H - T - B) * (1 - v/10);
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns,'svg'); svg.setAttribute('viewBox', '0 0 '+W+' '+H); svg.setAttribute('role','img');
+  svg.setAttribute('aria-label','Spoons over the last three weeks, with the forecast ahead');
+  const add = (tag, a, txt) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; svg.append(e); return e; };
+  [0,4,7,10].forEach(v => { add('line',{x1:L,x2:W-R,y1:y(v),y2:y(v),stroke:'var(--line-soft)','stroke-width':1}); add('text',{x:L-8,y:y(v)+4,'text-anchor':'end','font-size':11,fill:'var(--muted)'}, v); });
+  const ti = cols.findIndex(c => c.k === t);
+  if (ti >= 0) add('rect',{x:L+ti*cw, y:T-6, width:cw, height:H-T-B+6, fill:'var(--sun)', opacity:.35, rx:4});
+  cols.forEach((c,i) => {
+    const x = L + i*cw + cw*0.18, bw = cw*0.64;
+    if (c.v == null){ add('circle',{cx:x+bw/2, cy:y(0)-3, r:2, fill:'var(--line-soft)'}); }
+    else if (c.kind === 'past'){ add('rect',{x, y:y(c.v), width:bw, height:y(0)-y(c.v), rx:3, fill:'var(--brand)'}); }
+    else {
+      add('rect',{x, y:y(c.v), width:bw, height:y(0)-y(c.v), rx:3, fill:'var(--brand)', opacity:.28, stroke:'var(--brand)', 'stroke-dasharray':'3 2'});
+      add('line',{x1:x+bw/2, x2:x+bw/2, y1:y(c.hi), y2:y(c.lo), stroke:'var(--ink)', 'stroke-width':2});
+      add('line',{x1:x+bw*0.2, x2:x+bw*0.8, y1:y(c.hi), y2:y(c.hi), stroke:'var(--ink)', 'stroke-width':2});
+      add('line',{x1:x+bw*0.2, x2:x+bw*0.8, y1:y(c.lo), y2:y(c.lo), stroke:'var(--ink)', 'stroke-width':2});
+    }
+    const d = parseKey(c.k);
+    if (d.getDay() === 1 || c.k === t) add('text',{x:L+i*cw+cw/2, y:H-12, 'text-anchor':'middle', 'font-size':11, fill: c.k === t ? 'var(--ink)' : 'var(--muted)', 'font-weight': c.k === t ? 700 : 400}, c.k === t ? 'Today' : WD[d.getDay()] + ' ' + d.getDate());
+  });
+  return svg;
+}
+
+/* ---------- views ---------- */
+let view = 'checkin';
+const draft = { energy:2, pain:1, focus:2, source:'tap' };
+let dict = null, sample = null, listening = false, partialText = '';
+
+function sampleBanner(){
+  if (!state.settings.sample) return null;
+  return h('div',{class:'banner'},
+    h('span',{class:'grow'}, 'You’re looking at Maya’s sample weeks, so the forecast has history to learn from. Clear them in Settings to start fresh.'),
+    h('button',{class:'btn small', onclick:()=>openSettings()}, 'Open settings'));
+}
+function emptyState(){
+  return h('div',{class:'card empty'},
+    h('div',{class:'hand'}, 'No check-ins yet'),
+    h('p',null,'The forecast learns from your daily check-ins. Check in today, or load Maya’s sample weeks to see how it works with a few weeks of history.'),
+    h('div',{class:'row', style:'justify-content:center'},
+      h('button',{class:'btn primary', onclick:()=>go('checkin')}, 'Check in now'),
+      h('button',{class:'btn sun', onclick:loadSample}, 'Load Maya’s sample weeks')));
+}
+function segRow(label, field){
+  const seg = h('div',{class:'seg', role:'group', 'aria-label':label});
+  LV.forEach((lv,i) => seg.append(h('button',{ 'aria-pressed': String(draft[field] === i+1), onclick:()=>{ draft[field] = i+1; draft.source = 'tap'; render(); } }, LVL_NAME[lv])));
+  return h('div',{class:'qrow'}, h('span',null,label), seg);
+}
+function renderCheckin(){
+  const t = todayKey(); const c = state.checkins[t];
+  const name = state.settings.name;
+  const ta = h('textarea',{id:'feel', 'aria-label':'How you feel today, in your own words', placeholder:'Say or type how you feel, like “Tired today, lots of pain, brain buffering”'});
+  ta.value = renderCheckin._text || '';
+  ta.addEventListener('input', () => { renderCheckin._text = ta.value; });
+  const voiceBtn = dict ? h('button',{class:'btn' + (listening ? ' listening' : ''), id:'voiceBtn', 'aria-pressed':String(listening), onclick:toggleVoice}, listening ? '■ Stop listening' : '🎙 Voice check-in') : null;
+  const chips = ['High energy, no pain, sharp focus','Tired today, lots of pain, brain buffering','Thakai lagyo, mild pain, medium focus'];
+  const form = h('div',{class:'card'},
+    h('h3',null, name ? 'How many spoons today, ' + name + '?' : 'How many spoons today?'),
+    segRow('Energy','energy'), segRow('Pain','pain'), segRow('Focus','focus'),
+    h('hr',{class:'divider'}),
+    ta,
+    partialText ? h('p',{class:'parsenote partial'}, partialText) : null,
+    h('div',{class:'voicerow'}, voiceBtn, h('button',{class:'btn', id:'parseBtn', onclick:()=>parseText(ta.value)}, 'Fill in from my words')),
+    h('div',{class:'chips', 'aria-label':'Quick phrases'}, chips.map(p => h('button',{class:'chip', onclick:()=>{ ta.value = p; renderCheckin._text = p; parseText(p); }}, '“' + p + '”'))),
+    h('p',{class:'parsenote', id:'parseNote', 'aria-live':'polite'}, renderCheckin._note || ''),
+    h('div',{class:'row', style:'margin-top:14px'},
+      h('button',{class:'btn primary', onclick:saveCheckin}, c ? 'Update today’s check-in' : 'Save today’s check-in'),
+      h('span',{style:'color:var(--ink-soft);font-size:.9rem'}, 'This check-in: ' + spoonsOf(draft) + ' of 10 spoons')));
+  const tcard = h('div',{class:'card today'}, h('h2',null,'Today'));
+  if (c){
+    const s = spoonsOf(c), lv = levelOfSpoons(s);
+    const msg = { high:'Good energy. Tackle key work and set aside a small buffer before a dip.', medium:'A steady day. Pick one main task and keep the rest light.', low:'A low-spoon day. Rest is the plan, and your buffer is here for exactly this.' }[lv];
+    tcard.append(spoonRow(s), h('p',{class:'big'}, LVL_NAME[lv] + ' · ' + s + '/10 spoons'), h('p',null,msg),
+      h('div',{class:'row', style:'justify-content:center;margin-top:14px'}, h('button',{class:'btn sun small', onclick:()=>go('forecast')}, 'See my forecast')));
+  } else {
+    tcard.append(spoonRow(0), h('p',{class:'big'}, 'No check-in yet'), h('p',null,'It takes about ten seconds. Tap, speak or type.'));
+  }
+  const dates = Object.keys(state.checkins).filter(k => k <= t).sort().slice(-7).reverse();
+  const recent = h('div',{class:'card recent'}, h('h3',null,'Recent check-ins'));
+  if (!dates.length) recent.append(h('p',{style:'margin:0;color:var(--ink-soft)'}, 'Your last seven days will show here.'));
+  else {
+    const ol = h('ol');
+    dates.forEach(k => { const s = S(k); const d = parseKey(k);
+      ol.append(h('li',null, h('span',null, (k === t ? 'Today' : WD[d.getDay()] + ' ' + d.getDate())), h('span',{class:'minibar', 'aria-hidden':'true'}, h('i',{style:'width:' + (s*10) + '%'})), h('span',null, s + '/10'))); });
+    recent.append(ol);
+  }
+  return [
+    h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 1 of 3 · Check-in'), h('h1',null,'How many spoons today?'), h('p',{class:'lede'}, 'Tap, speak or type. About ten seconds, no forms, no guilt.'))),
+    sampleBanner(),
+    h('div',{class:'grid-checkin'}, form, h('div',null, tcard, recent))
+  ];
+}
+function renderForecast(){
+  const days = predict(3);
+  const head = h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 2 of 3 · Forecast'), h('h1',null,'A weather report for your energy'), h('p',{class:'lede'}, 'The next three days, with how sure we are. Less sure means a bigger buffer.')), h('span',{class:'hand'}, 'Embrace uncertainty, prep smarter'));
+  if (!days.length) return [head, emptyState()];
+  const names = ['Today','Tomorrow','Day 3'];
+  const grid = h('div',{class:'fgrid'});
+  days.forEach((d,i) => {
+    const lv = levelOfSpoons(d.spoons);
+    const cls = d.actual ? 'checked' : d.conf;
+    const confTxt = d.actual ? 'Checked in' : d.conf === 'high' ? 'High confidence' : d.conf === 'medium' ? 'Medium confidence' : 'Uncertain';
+    const label = d.actual ? LVL_NAME[lv] + ' · ' + d.spoons + '/10 spoons'
+      : d.conf === 'uncertain' ? 'Uncertain, so we plan a buffer'
+      : (lv === 'high' ? 'Likely high' : lv === 'medium' ? 'Probably medium' : 'Likely low');
+    const icon = h('span',{html: d.conf === 'uncertain' ? ICON.uncertain : ICON[lv]});
+    const dd = parseKey(d.date);
+    grid.append(h('article',{class:'fcard ' + cls},
+      h('div',{class:'ftop'}, icon, h('span',{class:'pill'}, confTxt)),
+      h('h2',null, names[i], h('span',{style:'font-weight:500;font-size:.95rem;opacity:.8'}, ' · ' + WD[dd.getDay()] + ' ' + dd.getDate())),
+      h('p',{class:'lbl'}, label),
+      d.actual ? null : h('p',{class:'range'}, 'Best guess ' + d.spoons + ' spoons, likely between ' + d.lo + ' and ' + d.hi + '.'),
+      h('ul',null, d.reasons.map(r => h('li',null,r)))));
+  });
+  const chartCard = h('div',{class:'card chartcard'}, h('h3',null,'Your last three weeks and what’s ahead'), h('div',{class:'chartwrap'}, chart()),
+    h('div',{class:'legend'}, h('span',null, h('i',{style:'background:var(--brand)'}), 'Checked in'), h('span',null, h('i',{style:'background:var(--brand);opacity:.3;outline:1px dashed var(--brand)'}), 'Forecast, with likely range'), h('span',null, h('i',{style:'background:var(--sun)'}), 'Today')));
+  const M = model();
+  const how = h('div',{class:'card how'}, h('h3',null,'How the forecast works'),
+    h('p',null,'It learns only from your own check-ins: your recent average, your usual level, which weekdays tend to run higher or lower, and whether strong streaks are usually followed by a dip.'),
+    h('p',null,'Each day gets a likely range. The wider the range, the lower the confidence, and the more the planner keeps in your buffer.'),
+    h('p',{style:'margin:0'}, 'Based on ' + M.n + ' check-in' + (M.n === 1 ? '' : 's') + (M.crashCount ? ', including ' + M.crashCount + ' strong streak' + (M.crashCount === 1 ? '' : 's') + ' to learn from.' : '.')));
+  return [head, sampleBanner(), grid, chartCard, how];
+}
+function renderWeek(){
+  const head = h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 3 of 3 · Planner'), h('h1',null,'Work, buffer and rest, balanced'), h('p',{class:'lede'}, 'Every suggestion comes with a plain-language reason, and you can change any day.')), h('span',{class:'hand'}, 'Realistic, not robotic'));
+  const P = plan();
+  if (!P) return [head, emptyState()];
+  const st = state.settings;
+  const tot = 7;
+  const bar = h('div',{class:'weekbar', role:'img', 'aria-label': P.counts.work + ' work days, ' + P.counts.light + ' light days, ' + P.counts.rest + ' rest days'},
+    h('span',{class:'wk-work', style:'flex:' + P.counts.work}), h('span',{class:'wk-light', style:'flex:' + P.counts.light}), h('span',{class:'wk-rest', style:'flex:' + P.counts.rest}));
+  const legend = h('div',{class:'legend'}, h('span',null, h('i',{class:'wk-work'}), 'Work (' + P.counts.work + 'd)'), h('span',null, h('i',{class:'wk-light'}), 'Light work (' + P.counts.light + 'd)'), h('span',null, h('i',{class:'wk-rest'}), 'Planned rest (' + P.counts.rest + 'd)'), h('span',null, 'Saving ' + npr(P.planned) + ' this week'));
+  const pct = st.billsGoal ? Math.min(100, Math.round(st.buffer / st.billsGoal * 100)) : 0;
+  const hardDays = st.dailyEarn ? Math.floor(st.buffer / st.dailyEarn) : 0;
+  const t = todayKey();
+  const todaySave = (P.days.find(d => d.date === t) || {}).save || 0;
+  const status = P.gap === 0 ? h('span',{class:'ok'}, '✓ Enough to cover this week’s expected hard days')
+    : P.capped ? h('span',{class:'warn'}, 'This week can’t fully cover the gap. Keep commitments light.')
+    : h('span',{class:'warn'}, 'Short ' + npr(P.gap) + ' for this week’s expected hard days. The plan below closes it.');
+  const buffer = h('div',{class:'card buffer'},
+    h('div',null, h('div',{style:'font-weight:700;color:var(--ink-soft);font-size:.9rem'}, 'Hard-day savings buffer'),
+      h('p',{class:'amt'}, npr(st.buffer), h('span',{class:'of'}, ' of ' + npr(st.billsGoal) + ' rent & bills goal (' + pct + '%)')),
+      h('div',{class:'progress', role:'progressbar', 'aria-valuemin':'0', 'aria-valuemax':'100', 'aria-valuenow':String(pct), 'aria-label':'Buffer progress'}, h('i',{style:'width:' + pct + '%'})),
+      h('div',{style:'font-size:.9rem;margin-bottom:6px'}, 'Covers ' + hardDays + ' hard day' + (hardDays === 1 ? '' : 's') + ' at ' + npr(st.dailyEarn) + '/day'),
+      status),
+    h('div',{class:'bufbtns'},
+      todaySave ? h('button',{class:'btn primary small', onclick:()=>changeBuffer(todaySave, 'Added ' + npr(todaySave) + ' to your buffer')}, '+ ' + npr(todaySave) + ' (today’s saving)') : null,
+      h('button',{class:'btn sun small', onclick:()=>changeBuffer(500, 'Added NPR 500 to your buffer')}, '+ NPR 500'),
+      h('button',{class:'btn small', onclick:()=>changeBuffer(-st.dailyEarn, 'Used ' + npr(Math.min(st.buffer, st.dailyEarn)) + ' for a hard day')}, 'Used for a hard day'),
+      h('button',{class:'btn small', onclick:()=>openSettings()}, 'Edit goal')));
+  const grid = h('div',{class:'days'});
+  P.days.forEach(d => {
+    const dd = parseKey(d.date); const T = TYPE[d.type];
+    let money;
+    if (d.type === 'rest') money = d.covered ? h('span',{class:'save'}, 'Buffer covers it') : h('span',{class:'save'}, 'Buffer short ' + npr(d.short));
+    else money = d.save ? h('span',{class:'save'}, 'Save ' + npr(d.save)) : h('span',{class:'save', style:'opacity:.75'}, 'No saving needed');
+    const next = { work:'light', light:'rest', rest:'work' }[d.type];
+    grid.append(h('article',{class:'day ' + d.type + (d.date === t ? ' istoday' : '')},
+      h('div',{class:'dayhead'}, h('span',null, WD[dd.getDay()] + ' ' + dd.getDate()), d.date === t ? h('span',{class:'tp today'}, 'Today') : null),
+      h('span',{class:'tp ' + d.type}, T.pill),
+      h('b',null, T.title), money,
+      h('span',null, T.note),
+      d.actual ? null : h('span',{class:'est'}, d.k >= 3 ? 'Rough estimate' : 'Forecast: ' + d.spoons + '/10'),
+      h('details',null, h('summary',null,'Why?'), h('ul',null, d.why.map(r => h('li',null,r)))),
+      h('div',{class:'acts'},
+        h('button',{class:'linkbtn', onclick:()=>setOverride(d.date, next), 'aria-label':'Change ' + WD_LONG[dd.getDay()] + ' to ' + TYPE[next].pill}, 'Change to ' + TYPE[next].pill.toLowerCase()),
+        d.overridden ? h('button',{class:'linkbtn', onclick:()=>setOverride(d.date, null)}, 'Back to suggestion') : null)));
+  });
+  return [head, sampleBanner(), bar, legend, buffer, grid];
+}
+
+function render(){
+  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
+  const main = $('#main');
+  const kids = view === 'forecast' ? renderForecast() : view === 'week' ? renderWeek() : renderCheckin();
+  main.replaceChildren(...kids.filter(Boolean));
+}
+function go(v){ view = v; if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v); render(); window.scrollTo(0,0); }
+
+/* ---------- actions ---------- */
+function syncDraftFromToday(){ const c = state.checkins[todayKey()]; if (c){ draft.energy = c.energy; draft.pain = c.pain; draft.focus = c.focus; } }
+function saveCheckin(){
+  const c = { date: todayKey(), energy: draft.energy, pain: draft.pain, focus: draft.focus, source: draft.source, at: Date.now() };
+  state.checkins[c.date] = c;
+  saveLocal(); cloudSetCheckin(c);
+  renderCheckin._note = '';
+  toast('Saved today’s check-in: ' + spoonsOf(c) + '/10 spoons');
+  render();
+}
+function changeBuffer(delta, msg){
+  state.settings.buffer = Math.max(0, state.settings.buffer + delta);
+  saveSettings(); toast(msg); render();
+}
+function setOverride(date, type){
+  if (type) state.settings.overrides[date] = type; else delete state.settings.overrides[date];
+  saveSettings(); render();
+}
+
+/* words -> levels */
+function localParse(text){
+  const s = ' ' + text.toLowerCase().replace(/[^a-z\u0900-\u097f\s/-]/g,' ').replace(/\s+/g,' ') + ' ';
+  const out = {};
+  const direct = (field) => {
+    let m = s.match(new RegExp('(high|medium|mid|moderate|low|little|lots of|a lot of)\\s+(?:of\\s+)?' + field));
+    if (m) return m[1];
+    m = s.match(new RegExp(field + '\\s+(?:is\\s+|feels\\s+)?(high|medium|mid|moderate|low)'));
+    return m ? m[1] : null;
+  };
+  const map = w => ({high:3,'lots of':3,'a lot of':3,medium:2,mid:2,moderate:2,low:1,little:1})[w];
+  const has = arr => arr.some(w => s.includes(' ' + w));
+  ['energy','pain','focus'].forEach(f => { const d = direct(f); if (d) out[f] = map(d); });
+  if (out.energy == null){
+    if (has(['exhausted','drained','tired','fatigue','wiped','no energy','thakai','thakeko','thaki','sakdina','gale'])) out.energy = 1;
+    else if (has(['energetic','full of energy','great','fresh','strong','ramro','fit '])) out.energy = 3;
+    else if (has(['okay','ok ','fine','so-so','so so','thikai','thik'])) out.energy = 2;
+  }
+  if (out.pain == null){
+    if (has(['no pain','pain free','pain-free','not in pain','dukhdaina','mild pain','little pain','slight pain','bit of pain'])) out.pain = 1;
+    else if (has(['some pain','moderate pain','achy','aching','sore'])) out.pain = 2;
+    else if (has(['lots of pain','lot of pain','severe','bad pain','really hurts','flare','dukhyo','dukheko','migraine'])) out.pain = 3;
+  }
+  if (out.focus == null){
+    if (has(['brain fog','foggy','buffering','can t focus','cant focus','can’t focus','scattered','distracted','dimag chaldaina'])) out.focus = 1;
+    else if (has(['sharp','focused','clear head','clear-headed','clear headed','locked in'])) out.focus = 3;
+  }
+  return out;
+}
+async function aiParse(text){
+  if (!sample) return null;
+  const prompt = 'You read a short daily check-in from someone whose energy changes day to day (for example chronic illness or disability). It may be in English, Nepali (Devanagari) or Romanized Nepali; for example "thakai lagyo" means "I feel tired", "dukhyo" means "it hurts", "ramro chha" means "it is good". Rate three things as "low", "medium" or "high", or null if the text says nothing about it: energy (how much energy they have), pain (how much pain they feel), focus (how clear their thinking is). Reply with JSON only, like {"energy":"low","pain":"high","focus":null}.\n\nCheck-in: """' + text.slice(0, 600) + '"""';
+  const r = await withTimeout(sample.json(prompt, { modelTier:'quick' }), 15000);
+  if (!r || typeof r !== 'object') return null;
+  const out = {};
+  ['energy','pain','focus'].forEach(f => { const i = LV.indexOf(String(r[f]||'').toLowerCase()); if (i >= 0) out[f] = i+1; });
+  return out;
+}
+async function parseText(text){
+  text = (text || '').trim();
+  if (!text){ renderCheckin._note = 'Type or say how you feel first.'; render(); return; }
+  const btn = $('#parseBtn'); if (btn){ btn.disabled = true; btn.textContent = 'Reading…'; }
+  let res = null, by = 'keywords';
+  try{ res = await aiParse(text); if (res && Object.keys(res).length) by = 'Claude'; else res = null; }catch(e){ res = null; }
+  if (!res) res = localParse(text);
+  const got = ['energy','pain','focus'].filter(f => res[f] != null);
+  if (!got.length){
+    renderCheckin._note = 'Couldn’t pick out energy, pain or focus. Try words like “tired”, “no pain” or “foggy”, or tap the buttons.';
+  } else {
+    got.forEach(f => draft[f] = res[f]);
+    draft.source = 'voice';
+    const missing = ['energy','pain','focus'].filter(f => !got.includes(f));
+    renderCheckin._note = 'Filled in ' + got.join(', ') + (by === 'Claude' ? ' (understood by Claude)' : '') + '.' + (missing.length ? ' Tap to set ' + missing.join(' and ') + '.' : ' Check it, then save.');
+  }
+  render();
+}
+function toggleVoice(){
+  if (!dict) return;
+  if (listening){
+    dict.stop().then(() => parseText(renderCheckin._text)).catch(()=>{});
+    return;
+  }
+  dict.start().catch(e => {
+    const code = e && e.code;
+    if (code === 'not_granted' || code === 'unavailable'){ dict = null; renderCheckin._note = 'Voice isn’t available here. Type instead, or tap the buttons.'; }
+    else if (code === 'dismissed') renderCheckin._note = 'Voice needs your permission. Press the button again to allow it.';
+    else if (code !== 'stopped') renderCheckin._note = 'Voice didn’t start. Try again in a moment, or type instead.';
+    render();
+  });
+}
+function wireDictation(d){
+  dict = d;
+  d.onPartial(({text}) => { partialText = text; const el = document.querySelector('.partial'); if (el) el.textContent = text; else if (view === 'checkin' && text) render(); });
+  d.onFinal(({text}) => {
+    let cur = renderCheckin._text || '';
+    cur = cur ? cur + text : text.replace(/^\s+/, '');
+    renderCheckin._text = cur; partialText = '';
+    const ta = $('#feel'); if (ta) ta.value = cur;
+  });
+  d.onState(({state:s}) => {
+    const was = listening; listening = s === 'listening' || s === 'starting' || s === 'finishing';
+    if (was !== listening && view === 'checkin') render();
+  });
+  if (view === 'checkin') render();
+}
+
+/* ---------- voice outside Claude: the browser's own speech recognition (Chrome/Edge) ---------- */
+function webSpeechAdapter(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return null;
+  let rec = null, onP = () => {}, onF = () => {}, onS = () => {}, stopDone = null;
+  return {
+    start(){
+      return new Promise((resolve, reject) => {
+        rec = new SR(); rec.lang = CONFIG.voiceLanguage; rec.interimResults = true; rec.continuous = true;
+        rec.onstart = () => { onS({state:'listening'}); resolve(); };
+        rec.onresult = e => {
+          let interim = '';
+          for (let i = e.resultIndex; i < e.results.length; i++){
+            const r = e.results[i];
+            if (r.isFinal) onF({text: ' ' + r[0].transcript.trim()}); else interim += r[0].transcript;
+          }
+          onP({text: interim});
+        };
+        rec.onerror = e => reject({code: e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'not_granted' : 'upstream_error'});
+        rec.onend = () => { onP({text:''}); onS({state:'idle'}); if (stopDone){ stopDone(); stopDone = null; } };
+        onS({state:'starting'});
+        try { rec.start(); } catch(err){ reject({code:'upstream_error'}); }
+      });
+    },
+    stop(){ return new Promise(r => { if (!rec) return r(); stopDone = r; rec.stop(); }); },
+    onPartial(f){ onP = f; }, onFinal(f){ onF = f; }, onState(f){ onS = f; }
+  };
+}
+
+/* ---------- sample data ---------- */
+function loadSample(){
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const combos = [];
+  for (let e=1;e<=3;e++) for (let p=1;p<=3;p++) for (let f=1;f<=3;f++) combos.push({e,p,f,s:spoonsOf({energy:e,pain:p,focus:f})});
+  const target = { 1:8, 2:8, 3:3, 4:5, 5:6, 6:7, 0:5 };
+  const t = todayKey(); const cs = {};
+  for (let i = 28; i >= 1; i--){
+    const k = addDays(t, -i);
+    if (rnd() < 0.08) continue; // a few missed days, like real life
+    let tg = clamp(target[wdOf(k)] + (rnd() < 0.3 ? (rnd() < 0.5 ? -1 : 1) : 0), 1, 10);
+    let best = combos.filter(c => c.s === tg);
+    if (!best.length){ const dmin = Math.min(...combos.map(c => Math.abs(c.s - tg))); best = combos.filter(c => Math.abs(c.s - tg) === dmin); }
+    const c = best[Math.floor(rnd() * best.length)];
+    cs[k] = { date:k, energy:c.e, pain:c.p, focus:c.f, source: rnd() < 0.4 ? 'voice' : 'tap', at: parseKey(k).getTime() + 9*3600000 };
+  }
+  state = { checkins: cs, settings: { ...defaultSettings(), name:'Maya', dailyEarn:2000, billsGoal:12000, buffer:1500, sample:true, updatedAt: Date.now() } };
+  saveLocal(); cloudReplaceAll();
+  renderCheckin._note = ''; renderCheckin._text = '';
+  closeSettings();
+  toast('Loaded four weeks of Maya’s check-ins');
+  go('forecast');
+}
+function clearAll(){
+  state = { checkins:{}, settings: { ...defaultSettings(), updatedAt: Date.now() } };
+  saveLocal(); cloudReplaceAll();
+  renderCheckin._note = ''; renderCheckin._text = '';
+  draft.energy = 2; draft.pain = 1; draft.focus = 2;
+  closeSettings(); toast('All data cleared'); go('checkin');
+}
+
+/* ---------- settings dialog ---------- */
+const dlg = $('#settings');
+function openSettings(){
+  const st = state.settings;
+  $('#sName').value = st.name; $('#sEarn').value = st.dailyEarn; $('#sGoal').value = st.billsGoal; $('#sBuf').value = st.buffer;
+  $('#confirmClear').hidden = true;
+  if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open','');
+}
+function closeSettings(){ if (dlg.open) dlg.close ? dlg.close() : dlg.removeAttribute('open'); }
+$('#openSettings').addEventListener('click', openSettings);
+$('#closeSettings').addEventListener('click', closeSettings);
+$('#saveSettings').addEventListener('click', () => {
+  const num = (id, def) => { const x = Number($(id).value); return Number.isFinite(x) && x >= 0 ? x : def; };
+  const st = state.settings;
+  st.name = $('#sName').value.trim().slice(0,40);
+  st.dailyEarn = num('#sEarn', st.dailyEarn); st.billsGoal = num('#sGoal', st.billsGoal); st.buffer = num('#sBuf', st.buffer);
+  saveSettings(); closeSettings(); toast('Settings saved'); render();
+});
+$('#loadSample').addEventListener('click', loadSample);
+$('#askClear').addEventListener('click', () => { $('#confirmClear').hidden = false; $('#doClear').focus(); });
+$('#keepData').addEventListener('click', () => { $('#confirmClear').hidden = true; });
+$('#doClear').addEventListener('click', clearAll);
+
+/* ---------- boot ---------- */
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));
+window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (['checkin','forecast','week'].includes(v) && v !== view){ view = v; render(); } });
+loadLocal(); pruneOverrides(); syncDraftFromToday();
+{ const v = location.hash.slice(1); if (['checkin','forecast','week'].includes(v)) view = v; }
+render();
+const useBrowserVoice = () => { const w = webSpeechAdapter(); if (w) wireDictation(w); };
+if (window.claude && claude.use){
+  // Inside Claude: use Claude's dictation, Claude for reading check-ins, and private cloud sync.
+  claude.use('dictation').then(d => { if (d) wireDictation(d); else useBrowserVoice(); }).catch(useBrowserVoice);
+  claude.use('sample').then(s => { sample = s || null; }).catch(()=>{});
+  connectCloud().then(() => { syncDraftFromToday(); render(); });
+} else {
+  // Running on its own (for example from VS Code): data stays in this browser, voice uses the browser.
+  useBrowserVoice();
+}
+})();

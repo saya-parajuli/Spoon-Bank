@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Spoon Bank – money that plans around your energy</title>
+<!-- Design: edit css/styles.css (colors are variables at the top). System: edit js/config.js. -->
+<meta name="claude:search" content="Spoon Bank is a working budgeting and energy-planning app based on spoon theory. You check in each day with your energy, pain and focus by tapping or speaking, see a three-day energy forecast with confidence levels, and get a week plan that balances work, planned rest and a hard-day savings buffer. Lavender and purple interface with spoon icons, like a pacing planner or energy diary combined with a savings tracker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=Caveat:wght@600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
+
+</head>
+<body>
+<claude-header>
+  <div class="brand">
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="16" fill="var(--sun)" stroke="var(--line)" stroke-width="1.5"/><ellipse cx="17" cy="12" rx="5" ry="6.5" fill="var(--brand)"/><rect x="15.5" y="17" width="3" height="11" rx="1.5" fill="var(--brand)"/></svg>
+    <div><b>Spoon Bank</b><small>Money that plans around your energy</small></div>
+  </div>
+  <nav class="tabs" aria-label="Sections">
+    <button class="tab" data-view="checkin">1 · Check-in</button>
+    <button class="tab" data-view="forecast">2 · 3-day forecast</button>
+    <button class="tab" data-view="week">3 · Week &amp; buffer</button>
+  </nav>
+  <span class="sync" id="sync" aria-live="polite">Saved on this device</span>
+  <button class="iconbtn" id="openSettings" aria-haspopup="dialog">⚙ Settings</button>
+</claude-header>
+
+<main id="main"></main>
+
+<dialog id="settings" aria-labelledby="setTitle">
+  <h2 id="setTitle">Settings</h2>
+  <div class="field"><label for="sName">Your name</label><input id="sName" maxlength="40" autocomplete="given-name"></div>
+  <div class="field"><label for="sEarn">What you earn on a full work day (NPR)</label><input id="sEarn" type="number" min="0" step="100"><small>A hard day costs you about this much, so it sets the buffer size.</small></div>
+  <div class="field"><label for="sGoal">Monthly rent &amp; bills (NPR)</label><input id="sGoal" type="number" min="0" step="500"><small>Your buffer goal.</small></div>
+  <div class="field"><label for="sBuf">Hard-day buffer saved so far (NPR)</label><input id="sBuf" type="number" min="0" step="100"></div>
+  <div class="row"><button class="btn primary" id="saveSettings">Save settings</button><button class="btn" id="closeSettings">Close</button></div>
+  <hr class="divider">
+  <h3 style="margin:0 0 6px">Demo data</h3>
+  <p style="margin:0 0 10px;color:var(--ink-soft);font-size:.92rem">Load four weeks of sample check-ins for Maya, a freelancer whose energy crashes after strong days. This replaces your current data.</p>
+  <div class="row"><button class="btn sun" id="loadSample">Load Maya’s sample weeks</button><button class="btn danger" id="askClear">Clear all data</button></div>
+  <div class="confirmbox" id="confirmClear" hidden>
+    <p style="margin:0 0 8px">This deletes every check-in and setting.</p>
+    <div class="row"><button class="btn danger" id="doClear">Delete everything</button><button class="btn" id="keepData">Keep my data</button></div>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/config.js"></script>
+<script src="js/app.js"></script>
+
+</body>
+</html>
