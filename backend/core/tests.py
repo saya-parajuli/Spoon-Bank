@@ -1,17 +1,25 @@
+import re
 from datetime import timedelta
 
+from django.core import mail
+from django.core.cache import cache
 from django.test import TestCase
 from django.utils import timezone
 
 from ml import config as C
 from ml.planner import best_week
 
+PW = "spoons-are-great-42"
 
-class FlowTests(TestCase):
+
+class ApiTestCase(TestCase):
     def setUp(self):
+        cache.clear()  # reset the sign-in rate limits between tests
+        self.fresh_csrf()
+
+    def fresh_csrf(self):
         self.client.get("/api/auth/csrf/")
-        self.token = self.client.cookies["csrftoken"].value
-        self.h = {"HTTP_X_CSRFTOKEN": self.token}
+        self.h = {"HTTP_X_CSRFTOKEN": self.client.cookies["csrftoken"].value}
 
     def post(self, url, data=None):
         return self.client.post(url, data or {}, content_type="application/json", **self.h)
@@ -19,21 +27,99 @@ class FlowTests(TestCase):
     def put(self, url, data):
         return self.client.put(url, data, content_type="application/json", **self.h)
 
+    def register(self, username, email=None, password=PW, **extra):
+        body = {"username": username, "password": password, "email": email or f"{username}@example.com", **extra}
+        return self.post("/api/auth/register/", body)
+
+
+class AccountTests(ApiTestCase):
     def test_register_login_and_data_is_private(self):
-        r = self.post("/api/auth/register/", {"username": "saya", "password": "spoons-are-great-42", "name": "Saya"})
-        self.assertEqual(r.status_code, 201)
+        self.assertEqual(self.register("saya", name="Saya").status_code, 201)
         today = timezone.localdate().isoformat()
-        r = self.put(f"/api/checkins/{today}/", {"energy": 3, "pain": 1, "focus": 3})
-        self.assertEqual(r.json()["spoons"], 10)
+        self.assertEqual(self.put(f"/api/checkins/{today}/", {"energy": 3, "pain": 1, "focus": 3}).json()["spoons"], 10)
         self.post("/api/auth/logout/")
         self.assertEqual(self.client.get("/api/checkins/").status_code, 403)
-        self.client.get("/api/auth/csrf/")
-        self.h = {"HTTP_X_CSRFTOKEN": self.client.cookies["csrftoken"].value}
-        self.post("/api/auth/register/", {"username": "ujwal", "password": "another-good-pass-7"})
+        self.fresh_csrf()
+        self.register("ujwal")
         self.assertEqual(self.client.get("/api/checkins/").json()["checkins"], [])
 
+    def test_email_is_required_and_unique(self):
+        self.assertEqual(self.post("/api/auth/register/", {"username": "noemail", "password": PW}).status_code, 400)
+        self.assertEqual(self.register("first", email="same@example.com").status_code, 201)
+        self.post("/api/auth/logout/")
+        self.fresh_csrf()
+        self.assertEqual(self.register("second", email="SAME@example.com").status_code, 400)
+
+    def test_sign_in_with_email(self):
+        self.register("sonika", email="sonika@example.com")
+        self.post("/api/auth/logout/")
+        self.fresh_csrf()
+        self.assertEqual(self.post("/api/auth/login/", {"username": "Sonika@Example.com", "password": PW}).status_code, 200)
+
+    def test_rejects_weak_password_and_future_dates(self):
+        self.assertEqual(self.register("abc", password="123").status_code, 400)
+        self.register("abcd")
+        future = (timezone.localdate() + timedelta(days=3)).isoformat()
+        self.assertEqual(self.put(f"/api/checkins/{future}/", {"energy": 2, "pain": 2, "focus": 2}).status_code, 400)
+
+    def test_add_email_later_in_settings(self):
+        self.register("old", email="old@example.com")
+        r = self.put("/api/settings/", {"email": "new@example.com"})
+        self.assertEqual(r.json()["email"], "new@example.com")
+        self.assertEqual(self.put("/api/settings/", {"email": "not-an-email"}).status_code, 400)
+
+
+class PasswordResetTests(ApiTestCase):
+    def reset_link_parts(self):
+        return re.search(r"uid=([^&\s]+)&token=([^\s\"<]+)", mail.outbox[-1].body).groups()
+
+    def test_reset_by_email_link(self):
+        self.register("sonika", email="s@example.com")
+        self.post("/api/auth/logout/")
+        self.fresh_csrf()
+        r = self.post("/api/auth/password-reset/", {"identifier": "S@example.com"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["s@example.com"])
+        self.assertIn("sonika", mail.outbox[0].body)  # reminds them of their username too
+        uid, token = self.reset_link_parts()
+        r = self.post("/api/auth/password-reset/confirm/", {"uid": uid, "token": token, "password": "brand-new-spoons-9"})
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["authenticated"])
+        # the link only works once
+        r = self.post("/api/auth/password-reset/confirm/", {"uid": uid, "token": token, "password": "another-new-one-77"})
+        self.assertEqual(r.status_code, 400)
+        self.post("/api/auth/logout/")
+        self.fresh_csrf()
+        self.assertEqual(self.post("/api/auth/login/", {"username": "sonika", "password": "brand-new-spoons-9"}).status_code, 200)
+
+    def test_reset_by_username(self):
+        self.register("ujwal", email="u@example.com")
+        self.post("/api/auth/logout/")
+        self.fresh_csrf()
+        self.post("/api/auth/password-reset/", {"identifier": "UJWAL"})
+        self.assertEqual(mail.outbox[-1].to, ["u@example.com"])
+
+    def test_unknown_account_gets_same_answer_and_no_email(self):
+        r = self.post("/api/auth/password-reset/", {"identifier": "nobody"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("message", r.json())
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_bad_token_is_rejected(self):
+        self.register("maya", email="m@example.com")
+        r = self.post("/api/auth/password-reset/confirm/", {"uid": "MQ", "token": "fake-token", "password": "brand-new-spoons-9"})
+        self.assertEqual(r.status_code, 400)
+
+    def test_requests_are_rate_limited(self):
+        codes = [self.post("/api/auth/password-reset/", {"identifier": "nobody"}).status_code for _ in range(7)]
+        self.assertEqual(codes[:5], [200] * 5)
+        self.assertEqual(codes[-1], 429)
+
+
+class ForecastTests(ApiTestCase):
     def test_sample_forecast_and_plan(self):
-        self.post("/api/auth/register/", {"username": "maya", "password": "spoons-are-great-42"})
+        self.register("maya")
         self.assertEqual(self.post("/api/sample/").status_code, 200)
         fc = self.client.get("/api/forecast/?days=3").json()
         self.assertEqual(len(fc["days"]), 3)
@@ -44,15 +130,9 @@ class FlowTests(TestCase):
         self.assertEqual(sum(plan["counts"].values()), 7)
 
     def test_parse_keywords(self):
-        self.post("/api/auth/register/", {"username": "sonika", "password": "spoons-are-great-42"})
+        self.register("sonika")
         r = self.post("/api/parse/", {"text": "Thakai lagyo, mild pain, brain fog"}).json()
         self.assertEqual((r["energy"], r["pain"], r["focus"]), (1, 1, 1))
-
-    def test_rejects_weak_password_and_future_dates(self):
-        self.assertEqual(self.post("/api/auth/register/", {"username": "abc", "password": "123"}).status_code, 400)
-        self.post("/api/auth/register/", {"username": "abcd", "password": "spoons-are-great-42"})
-        future = (timezone.localdate() + timedelta(days=3)).isoformat()
-        self.assertEqual(self.put(f"/api/checkins/{future}/", {"energy": 2, "pain": 2, "focus": 2}).status_code, 400)
 
 
 class PlannerTests(TestCase):

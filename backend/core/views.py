@@ -10,6 +10,8 @@ from ml import config as C
 from ml.forecaster import forecast, model_info
 from ml.planner import plan
 
+from accounts.views import clean_email
+
 from .models import CheckIn, get_profile
 from .parsing import parse_checkin
 from .sample import maya_checkins
@@ -48,7 +50,7 @@ def settings_json(p, today=None):
         if keep != p.overrides:
             p.overrides = keep
             p.save(update_fields=["overrides"])
-    return {"name": p.name, "dailyEarn": p.daily_earn, "billsGoal": p.bills_goal, "buffer": p.buffer,
+    return {"name": p.name, "email": p.user.email, "dailyEarn": p.daily_earn, "billsGoal": p.bills_goal, "buffer": p.buffer,
             "overrides": p.overrides or {}, "sample": p.is_sample,
             "updatedAt": int(p.updated_at.timestamp() * 1000) if p.updated_at else 0}
 
@@ -76,6 +78,12 @@ def settings_view(request):
 
         if "name" in d:
             p.name = str(d["name"]).strip()[:40]
+        if "email" in d and str(d["email"] or "").strip().lower() != (request.user.email or "").lower():
+            email, err = clean_email(d["email"], exclude_user=request.user)
+            if err:
+                return Response({"error": err, "fields": {"email": err}}, status=400)
+            request.user.email = email
+            request.user.save(update_fields=["email"])
         amount("dailyEarn", "daily_earn")
         amount("billsGoal", "bills_goal")
         amount("buffer", "buffer")
