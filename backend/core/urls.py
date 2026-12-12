@@ -11,4 +11,5 @@ urlpatterns = [
     path("plan/", views.plan_view),
     path("parse/", views.parse_view),
     path("model/", views.model_view),
+    path("feedback/", views.feedback_view),
 ]

@@ -1,0 +1,29 @@
+# Render Blueprint: Render reads this to set up Spoon Bank. Secrets marked sync: false
+# are typed in on Render's website during setup; they never go in this file.
+services:
+  - type: web
+    name: spoon-bank
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: backend
+    buildCommand: bash build.sh
+    startCommand: gunicorn spoonbank.wsgi:application --workers 2 --timeout 120
+    healthCheckPath: /api/auth/me/
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_TIME_ZONE
+        value: Asia/Kathmandu
+      - key: DATABASE_URL
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: DEFAULT_FROM_EMAIL
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false

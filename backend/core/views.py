@@ -12,7 +12,7 @@ from ml.planner import plan
 
 from accounts.views import clean_email
 
-from .models import CheckIn, get_profile
+from .models import CheckIn, Feedback, get_profile
 from .parsing import parse_checkin
 from .sample import maya_checkins
 
@@ -52,6 +52,7 @@ def settings_json(p, today=None):
             p.save(update_fields=["overrides"])
     return {"name": p.name, "email": p.user.email, "dailyEarn": p.daily_earn, "billsGoal": p.bills_goal, "buffer": p.buffer,
             "overrides": p.overrides or {}, "sample": p.is_sample,
+            "feedbackGiven": Feedback.objects.filter(user=p.user).count(),
             "updatedAt": int(p.updated_at.timestamp() * 1000) if p.updated_at else 0}
 
 
@@ -177,3 +178,46 @@ def parse_view(request):
 @api_view(["GET"])
 def model_view(request):
     return Response(model_info())
+
+
+@api_view(["POST"])
+def feedback_view(request):
+    """Save a tester's feedback. Ratings are 1-5; the rest are fixed choices or short text."""
+    d = request.data
+    errors = {}
+
+    def score(key):
+        try:
+            v = int(d.get(key))
+        except (TypeError, ValueError):
+            v = 0
+        if not 1 <= v <= 5:
+            errors[key] = "Pick a number from 1 to 5."
+        return v
+
+    def choice(key, field):
+        v = str(d.get(key, ""))
+        if v not in dict(Feedback._meta.get_field(field).choices):
+            errors[key] = "Pick one of the options."
+        return v
+
+    values = {
+        "useful": score("useful"), "easy": score("easy"), "plan_helped": score("planHelped"),
+        "forecast_matched": choice("forecastMatched", "forecast_matched"),
+        "keep_using": choice("keepUsing", "keep_using"),
+        "lived_experience": str(d.get("livedExperience") or "skip"),
+        "hard_to_use": str(d.get("hardToUse", "")).strip()[:2000],
+        "comments": str(d.get("comments", "")).strip()[:2000],
+        "may_quote": bool(d.get("mayQuote")),
+    }
+    if values["lived_experience"] not in dict(Feedback.LIVED):
+        values["lived_experience"] = "skip"
+    if errors:
+        return Response({"error": "Please answer the questions marked with a star.", "fields": errors}, status=400)
+    user = request.user
+    Feedback.objects.create(
+        user=user, **values,
+        checkins_at_time=CheckIn.objects.filter(user=user).count(),
+        days_since_signup=max(0, (timezone.now() - user.date_joined).days),
+    )
+    return Response({"ok": True, "feedbackGiven": Feedback.objects.filter(user=user).count()}, status=201)

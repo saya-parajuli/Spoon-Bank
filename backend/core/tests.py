@@ -149,3 +149,53 @@ class PlannerTests(TestCase):
         low = {"pLow": 0.8, "pMid": 0.2, "pHigh": 0.0}
         week, _ = best_week([low])
         self.assertEqual(week, ["rest"])
+
+
+class FeedbackTests(ApiTestCase):
+    GOOD = {"useful": 4, "easy": 5, "planHelped": 4, "forecastMatched": "mostly", "keepUsing": "yes",
+            "livedExperience": "yes", "comments": "The Wednesday rest day saved my week.", "mayQuote": True}
+
+    def test_saves_feedback_with_usage_snapshot(self):
+        from core.models import Feedback
+        self.register("tester1")
+        today = timezone.localdate().isoformat()
+        self.put(f"/api/checkins/{today}/", {"energy": 2, "pain": 1, "focus": 2})
+        r = self.post("/api/feedback/", self.GOOD)
+        self.assertEqual(r.status_code, 201)
+        fb = Feedback.objects.get()
+        self.assertEqual((fb.useful, fb.forecast_matched, fb.may_quote, fb.checkins_at_time), (4, "mostly", True, 1))
+        self.assertEqual(self.client.get("/api/settings/").json()["feedbackGiven"], 1)
+
+    def test_requires_answers_and_sign_in(self):
+        self.assertEqual(self.post("/api/feedback/", self.GOOD).status_code, 403)
+        self.register("tester2")
+        self.assertEqual(self.post("/api/feedback/", {**self.GOOD, "useful": 9}).status_code, 400)
+        self.assertEqual(self.post("/api/feedback/", {**self.GOOD, "keepUsing": "sometimes"}).status_code, 400)
+
+    def test_report_command(self):
+        from io import StringIO
+        from django.core.management import call_command
+        self.register("tester3")
+        self.post("/api/feedback/", self.GOOD)
+        out = StringIO()
+        call_command("feedback_report", stdout=out)
+        self.assertIn("Feedback from 1 people", out.getvalue())
+        self.assertIn("Wednesday rest day", out.getvalue())
+
+
+class BrevoBackendTests(TestCase):
+    def test_sends_html_and_text_through_brevo_api(self):
+        from unittest import mock
+        from django.core.mail import EmailMultiAlternatives
+        from django.test import override_settings
+        with override_settings(EMAIL_BACKEND="accounts.email_backend.BrevoEmailBackend",
+                               BREVO_API_KEY="test-key", DEFAULT_FROM_EMAIL="Spoon Bank <team@example.com>"):
+            with mock.patch("accounts.email_backend.httpx.post") as post:
+                post.return_value = mock.Mock(status_code=201, text="{}")
+                msg = EmailMultiAlternatives("Hi", "plain", None, ["a@example.com"])
+                msg.attach_alternative("<b>html</b>", "text/html")
+                self.assertEqual(msg.send(), 1)
+                payload = post.call_args.kwargs["json"]
+                self.assertEqual(payload["sender"], {"email": "team@example.com", "name": "Spoon Bank"})
+                self.assertEqual(payload["htmlContent"], "<b>html</b>")
+                self.assertEqual(post.call_args.kwargs["headers"]["api-key"], "test-key")

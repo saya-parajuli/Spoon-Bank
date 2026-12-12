@@ -62,7 +62,7 @@ function cleanSettings(o){
   const num = (v, def) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : def; };
   const ov = {};
   if (o.overrides && typeof o.overrides === 'object') for (const k in o.overrides){ if (/^\d{4}-\d{2}-\d{2}$/.test(k) && ['work','light','rest'].includes(o.overrides[k])) ov[k] = o.overrides[k]; }
-  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), overrides: ov, sample: !!o.sample, updatedAt: Number(o.updatedAt)||0 };
+  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), overrides: ov, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
 }
 function loadLocal(){
   try{
@@ -199,6 +199,7 @@ async function refresh(){
 }
 function updateWho(){
   const who = $('#who'), out = $('#signOut');
+  $('#openFeedback').hidden = !(API.on && API.user);
   if (API.on && API.user){ who.textContent = 'Signed in as ' + (API.user.name || API.user.username); who.hidden = false; out.hidden = false; }
   else { who.hidden = true; out.hidden = true; }
 }
@@ -451,6 +452,13 @@ function emailBanner(){
     h('span',{class:'grow'}, 'Add your email so you can reset your password if you ever forget it.'),
     h('button',{class:'btn small', onclick:()=>{ openSettings(); setTimeout(() => $('#sEmail').focus(), 50); }}, 'Add email'));
 }
+function feedbackBanner(){
+  if (!(API.on && API.user) || state.settings.feedbackGiven) return null;
+  if (Object.keys(state.checkins).length < 3) return null;
+  return h('div',{class:'banner'},
+    h('span',{class:'grow'}, 'You’ve been using Spoon Bank for a few days. Would you tell us what you think? It takes about a minute.'),
+    h('button',{class:'btn small sun', onclick: openFeedback}, '💬 Give feedback'));
+}
 function sampleBanner(){
   if (!state.settings.sample) return null;
   return h('div',{class:'banner'},
@@ -511,6 +519,7 @@ function renderCheckin(){
   return [
     h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 1 of 3 · Check-in'), h('h1',null,'How many spoons today?'), h('p',{class:'lede'}, 'Tap, speak or type. About ten seconds, no forms, no guilt.'))),
     emailBanner(),
+    feedbackBanner(),
     sampleBanner(),
     h('div',{class:'grid-checkin'}, form, h('div',null, tcard, recent))
   ];
@@ -810,6 +819,40 @@ async function clearAll(){
   draft.energy = 2; draft.pain = 1; draft.focus = 2;
   closeSettings(); toast('All data cleared'); view = 'checkin'; history.replaceState(null, '', '#checkin'); await refresh();
 }
+
+/* ---------- feedback form (only when signed in to the server) ---------- */
+const fbDlg = $('#feedback'), fbForm = $('#fbForm');
+function openFeedback(){
+  fbForm.reset(); $('#fbError').textContent = '';
+  fbForm.querySelectorAll('fieldset.q').forEach(f => f.classList.remove('missing'));
+  if (fbDlg.showModal) fbDlg.showModal(); else fbDlg.setAttribute('open','');
+}
+function closeFeedback(){ if (fbDlg.open) fbDlg.close ? fbDlg.close() : fbDlg.removeAttribute('open'); }
+$('#openFeedback').addEventListener('click', openFeedback);
+$('#fbClose').addEventListener('click', closeFeedback);
+fbForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(fbForm);
+  const required = ['useful','forecastMatched','planHelped','easy','keepUsing'];
+  let firstMissing = null;
+  fbForm.querySelectorAll('fieldset.q').forEach(f => {
+    const name = f.querySelector('input') && f.querySelector('input').name;
+    const missing = required.includes(name) && !fd.get(name);
+    f.classList.toggle('missing', missing);
+    if (missing && !firstMissing) firstMissing = f.querySelector('input');
+  });
+  if (firstMissing){ $('#fbError').textContent = 'Please answer the questions marked with a star.'; firstMissing.focus(); return; }
+  const body = {};
+  for (const [k, v] of fd.entries()) body[k] = v;
+  body.mayQuote = fd.get('mayQuote') === 'on';
+  const btn = $('#fbSubmit'); btn.disabled = true; btn.textContent = 'Sending…';
+  try{
+    const r = await api('/api/feedback/', { method:'POST', body });
+    state.settings.feedbackGiven = r.feedbackGiven;
+    closeFeedback(); toast('Thank you! Your feedback was sent.'); render();
+  }catch(ex){ $('#fbError').textContent = ex.message; }
+  finally{ btn.disabled = false; btn.textContent = 'Send feedback'; }
+});
 
 /* ---------- settings dialog ---------- */
 const dlg = $('#settings');

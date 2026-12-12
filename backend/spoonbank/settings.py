@@ -5,6 +5,8 @@ Values come from environment variables (or a backend/.env file). See .env.exampl
 import os
 from pathlib import Path
 
+import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent          # backend/
@@ -16,10 +18,19 @@ def env_list(name, default):
     return [v.strip() for v in os.getenv(name, default).split(",") if v.strip()]
 
 
-SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "dev-only-insecure-key-change-me")
+DEV_SECRET = "dev-only-insecure-key-change-me"
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", DEV_SECRET)
 DEBUG = os.getenv("DJANGO_DEBUG", "true").lower() in ("1", "true", "yes")
+if not DEBUG and SECRET_KEY == DEV_SECRET:
+    raise ImproperlyConfigured("Set DJANGO_SECRET_KEY to a long random value before running with DJANGO_DEBUG=false.")
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000")
+
+# Render tells the app its public address; allow it automatically.
+RENDER_HOST = os.getenv("RENDER_EXTERNAL_HOSTNAME", "")
+if RENDER_HOST:
+    ALLOWED_HOSTS.append(RENDER_HOST)
+    CSRF_TRUSTED_ORIGINS.append(f"https://{RENDER_HOST}")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -62,12 +73,12 @@ TEMPLATES = [
 ]
 WSGI_APPLICATION = "spoonbank.wsgi.application"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
-    }
-}
+# Locally: a SQLite file. Online: set DATABASE_URL (for example Neon's Postgres connection string).
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+if DATABASE_URL:
+    DATABASES = {"default": dj_database_url.parse(DATABASE_URL, conn_max_age=600, conn_health_checks=True)}
+else:
+    DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3"}}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -84,6 +95,11 @@ USE_TZ = True
 # Django admin's own static files
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage" if DEBUG
+                    else "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+}
 
 # The web app (frontend/) is served at the site root: / -> frontend/index.html
 WHITENOISE_ROOT = FRONTEND_DIR
@@ -108,9 +124,23 @@ CSRF_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 
-# Email (password reset). With no EMAIL_HOST set, emails are printed in the server terminal instead.
+# Online, the host handles HTTPS in front of Django.
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = True
+    SECURE_HSTS_SECONDS = 60 * 60 * 24  # one day; raise once everything works
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = "same-origin"
+
+# Email (password reset). Three options, first match wins:
+#   BREVO_API_KEY set  -> Brevo's web API (works on hosts that block email ports, like Render's free plan)
+#   EMAIL_HOST set     -> any SMTP server, e.g. Gmail with an App Password (fine on your own computer)
+#   neither            -> emails are printed in the server terminal
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
 EMAIL_HOST = os.getenv("EMAIL_HOST", "")
-if EMAIL_HOST:
+if BREVO_API_KEY:
+    EMAIL_BACKEND = "accounts.email_backend.BrevoEmailBackend"
+elif EMAIL_HOST:
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
     EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
     EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
@@ -130,3 +160,11 @@ ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5")
 
 # Where the trained forecasting model is saved
 ML_ARTIFACT_DIR = BASE_DIR / "ml" / "artifacts"
+
+# Show errors in the host's log viewer
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["console"], "level": "WARNING"},
+}

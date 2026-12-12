@@ -24,6 +24,7 @@
     <button class="tab" data-view="week">3 · Week &amp; buffer</button>
   </nav>
   <span class="sync" id="sync" aria-live="polite">Saved on this device</span>
+  <button class="iconbtn" id="openFeedback" aria-haspopup="dialog" hidden>💬 Feedback</button>
   <button class="iconbtn" id="openSettings" aria-haspopup="dialog">⚙ Settings</button>
 </claude-header>
 
@@ -46,6 +47,39 @@
     <p style="margin:0 0 8px">This deletes every check-in and setting.</p>
     <div class="row"><button class="btn danger" id="doClear">Delete everything</button><button class="btn" id="keepData">Keep my data</button></div>
   </div>
+</dialog>
+
+<dialog id="feedback" aria-labelledby="fbTitle">
+ <form id="fbForm" novalidate>
+  <h2 id="fbTitle">Tell us what you think</h2>
+  <p class="fbintro">About a minute. Your answers help us make Spoon Bank better. Questions with * need an answer.</p>
+  <fieldset class="q"><legend>How useful is Spoon Bank for you? <b aria-hidden="true">*</b></legend>
+    <div class="scale"><label><input type="radio" name="useful" value="1" required><span>1</span></label><label><input type="radio" name="useful" value="2" required><span>2</span></label><label><input type="radio" name="useful" value="3" required><span>3</span></label><label><input type="radio" name="useful" value="4" required><span>4</span></label><label><input type="radio" name="useful" value="5" required><span>5</span></label></div>
+    <div class="ends"><small>Not useful</small><small>Very useful</small></div>
+  </fieldset>
+  <fieldset class="q"><legend>Did the forecast match how your days went? <b aria-hidden="true">*</b></legend>
+    <div class="scale pills"><label><input type="radio" name="forecastMatched" value="yes" required><span>Yes</span></label><label><input type="radio" name="forecastMatched" value="mostly" required><span>Mostly</span></label><label><input type="radio" name="forecastMatched" value="no" required><span>No</span></label><label><input type="radio" name="forecastMatched" value="unsure" required><span>Not sure yet</span></label></div>
+  </fieldset>
+  <fieldset class="q"><legend>Did the week plan help you pace work and rest? <b aria-hidden="true">*</b></legend>
+    <div class="scale"><label><input type="radio" name="planHelped" value="1" required><span>1</span></label><label><input type="radio" name="planHelped" value="2" required><span>2</span></label><label><input type="radio" name="planHelped" value="3" required><span>3</span></label><label><input type="radio" name="planHelped" value="4" required><span>4</span></label><label><input type="radio" name="planHelped" value="5" required><span>5</span></label></div>
+    <div class="ends"><small>Not at all</small><small>A lot</small></div>
+  </fieldset>
+  <fieldset class="q"><legend>How easy is it to use? <b aria-hidden="true">*</b></legend>
+    <div class="scale"><label><input type="radio" name="easy" value="1" required><span>1</span></label><label><input type="radio" name="easy" value="2" required><span>2</span></label><label><input type="radio" name="easy" value="3" required><span>3</span></label><label><input type="radio" name="easy" value="4" required><span>4</span></label><label><input type="radio" name="easy" value="5" required><span>5</span></label></div>
+    <div class="ends"><small>Very hard</small><small>Very easy</small></div>
+  </fieldset>
+  <fieldset class="q"><legend>Would you keep using it? <b aria-hidden="true">*</b></legend>
+    <div class="scale pills"><label><input type="radio" name="keepUsing" value="yes" required><span>Yes</span></label><label><input type="radio" name="keepUsing" value="maybe" required><span>Maybe</span></label><label><input type="radio" name="keepUsing" value="no" required><span>No</span></label></div>
+  </fieldset>
+  <fieldset class="q"><legend>Does your energy change a lot from day to day? <small>(optional)</small></legend>
+    <div class="scale pills"><label><input type="radio" name="livedExperience" value="yes"><span>Yes</span></label><label><input type="radio" name="livedExperience" value="no"><span>No</span></label><label><input type="radio" name="livedExperience" value="skip"><span>Prefer not to say</span></label></div>
+  </fieldset>
+  <div class="field"><label for="fbHard">Was anything hard to use or access? <small>(optional)</small></label><textarea id="fbHard" name="hardToUse" maxlength="2000" placeholder="For example: text too small, hard with a screen reader, confusing words"></textarea></div>
+  <div class="field"><label for="fbComments">Anything else you’d like to tell us? <small>(optional)</small></label><textarea id="fbComments" name="comments" maxlength="2000"></textarea></div>
+  <label class="check"><input type="checkbox" name="mayQuote"> You may quote my comments anonymously (without my name) in presentations.</label>
+  <p class="parsenote" id="fbError" role="alert" style="color:var(--danger)"></p>
+  <div class="row"><button class="btn primary" type="submit" id="fbSubmit">Send feedback</button><button class="btn" type="button" id="fbClose">Not now</button></div>
+ </form>
 </dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>

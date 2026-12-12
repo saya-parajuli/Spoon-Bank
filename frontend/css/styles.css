@@ -159,3 +159,21 @@ dialog h2{margin:0 0 12px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s;width:max-content;max-width:90vw;text-align:center}
 .toast.show{opacity:1}
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
+
+/* feedback form */
+#feedback{width:min(560px,94vw);max-height:90vh;overflow:auto}
+#feedback h2{margin:0 0 4px}
+.fbintro{margin:0 0 14px;color:var(--ink-soft)}
+fieldset.q{border:0;margin:0 0 14px;padding:0}
+fieldset.q legend{font-weight:600;margin-bottom:6px;padding:0}
+fieldset.q legend b{color:var(--danger)}
+.scale{display:flex;gap:6px;flex-wrap:wrap}
+.scale label{position:relative}
+.scale input{position:absolute;opacity:0;width:1px;height:1px}
+.scale span{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:40px;padding:0 12px;border:1.5px solid var(--line-soft);border-radius:999px;background:var(--surface);font-weight:600;cursor:pointer}
+.scale input:checked + span{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+.scale input:focus-visible + span{outline:3px solid var(--focus);outline-offset:2px}
+.ends{display:flex;justify-content:space-between;max-width:270px;color:var(--muted);margin-top:2px}
+fieldset.q.missing legend{color:var(--danger)}
+.check{display:flex;gap:8px;align-items:flex-start;font-size:.92rem;margin:4px 0 6px}
+.check input{margin-top:4px;width:18px;height:18px}

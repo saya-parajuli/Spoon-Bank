@@ -121,6 +121,46 @@ python manage.py test
 
 Open `frontend/index.html` with VS Code's Live Server extension. The app notices there's no server and works on its own: data stays in that browser and the forecast uses simple pattern rules.
 
-## Putting it online
+## Tester feedback
 
-GitHub Pages can only host the offline version (set Pages to deploy from the `frontend` folder using a GitHub Action, or copy `frontend` to a `docs` folder). The full app needs a Python host such as Render, Railway or PythonAnywhere. Before deploying, set `DJANGO_DEBUG=false`, a long random `DJANGO_SECRET_KEY`, your domain in `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS`, run `python manage.py collectstatic`, and use a proper database such as PostgreSQL.
+Signed-in users see a **💬 Feedback** button, and after 3 check-ins a gentle prompt. The form asks five quick questions (1–5 ratings and multiple choice), plus optional comments and permission to quote them anonymously. Each answer also records how many check-ins the person had made, so you can show feedback came from real use.
+
+- **See answers:** `/admin` → **Feedbacks**. Tick rows and choose **Download selected as a spreadsheet (CSV)** to open them in Excel.
+- **Summary for your slides:** `python manage.py feedback_report` prints average ratings, the share who said the forecast matched their days, quotable comments, and what people found hard.
+
+On Render, run `feedback_report` from the service's **Shell** tab (paid plans), or use the admin export on the free plan.
+
+## Putting it online for free (Render + Neon + Brevo)
+
+Free services, checked December 2026:
+
+| Part | Service | Why |
+| --- | --- | --- |
+| App | **Render** free web service | Deploys from GitHub. Sleeps after 15 idle minutes, and the next visit takes about a minute to wake |
+| Database | **Neon** free Postgres | No expiry, 1 GB. (Render's own free database is deleted after 30 days) |
+| Email | **Brevo** free plan | 300 emails a day via web API. Render's free plan blocks normal email ports, so Gmail SMTP won't work there |
+
+**1. Database (Neon)**
+1. Sign up at neon.com and create a project (pick the AWS Singapore region, closest to Nepal).
+2. On the dashboard, click **Connect** and copy the connection string (starts with `postgresql://`).
+
+**2. Email (Brevo)**
+1. Sign up at brevo.com (free plan).
+2. Add and verify a sender: **Senders, domains & dedicated IPs → Senders → Add a sender**, using your project Gmail. Brevo emails a confirmation link.
+3. Create an API key: **SMTP & API → API keys → Generate a new API key**. Copy it.
+
+**3. App (Render)**
+1. Sign up at render.com with your GitHub account.
+2. Click **New → Blueprint**, choose the Spoon-Bank repository. Render reads `render.yaml`.
+3. When asked, fill in:
+   - `DATABASE_URL`: Neon's connection string
+   - `BREVO_API_KEY`: Brevo's key
+   - `DEFAULT_FROM_EMAIL`: `Spoon Bank <your verified sender address>`
+   - `ANTHROPIC_API_KEY`: optional, leave empty for keyword matching
+4. Click **Apply**. The first build takes a few minutes (it installs packages, sets up the database and trains the model). Your app appears at `https://spoon-bank-xxxx.onrender.com`.
+
+**4. Make your admin account online.** The online database starts empty, separate from your laptop. On your computer, temporarily set `DATABASE_URL` in `backend/.env` to Neon's connection string, run `python manage.py createsuperuser`, then remove that line again so your laptop goes back to its own database.
+
+**Every `git push` to `main` redeploys automatically** and retrains the model, including real users with 14+ check-ins.
+
+Notes: free Render services sleep, so open the link a minute before showing it. Never put keys in `render.yaml` or commit `.env`; Render stores them as secret environment variables.
