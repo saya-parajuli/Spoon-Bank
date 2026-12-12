@@ -1,1 +1,3 @@
-{ "recommendations": ["ritwickdey.LiveServer"] }
+{
+  "recommendations": ["ms-python.python", "ms-python.debugpy", "ritwickdey.LiveServer"]
+}

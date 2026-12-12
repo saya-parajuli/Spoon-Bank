@@ -84,7 +84,7 @@ function pruneOverrides(){
 let cloud = null;
 function setSync(s){
   const el = $('#sync');
-  el.textContent = s === 'synced' ? 'Synced to your account' : s === 'syncing' ? 'Syncing…' : s === 'error' ? 'Saved on this device (sync paused)' : 'Saved on this device';
+  el.textContent = s === 'server' ? 'Saved to your account' : s === 'synced' ? 'Synced to your account' : s === 'syncing' ? 'Syncing…' : s === 'error' ? 'Saved on this device (sync paused)' : 'Saved on this device';
 }
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')), ms))]);
 async function connectCloud(){
@@ -130,6 +130,7 @@ function cloudSetCheckin(c){
 let settingsTimer = null;
 function saveSettings(){
   state.settings.updatedAt = Date.now();
+  if (API.on && API.user) return apiPutSettings();
   saveLocal();
   if (!cloud) return;
   clearTimeout(settingsTimer);
@@ -148,6 +149,97 @@ async function cloudReplaceAll(){
     await cloud.sdoc.set({...state.settings, overrides:{...state.settings.overrides}});
     setSync('synced');
   }catch(e){ setSync('error'); }
+}
+
+/* ---------- server API (when the Django backend serves this page) ---------- */
+const API = { on:false, user:null };
+let derived = { forecast:null, plan:null, info:null };
+function cookie(name){ const m = document.cookie.match('(?:^|; )' + name + '=([^;]*)'); return m ? decodeURIComponent(m[1]) : ''; }
+async function api(path, opts = {}){
+  const res = await fetch((CONFIG.apiBase || '') + path, {
+    method: opts.method || 'GET', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': cookie('csrftoken') },
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  });
+  let data = null;
+  try { data = await res.json(); } catch(e){}
+  if (!res.ok){
+    const err = new Error((data && (data.error || data.detail)) || ('Something went wrong (' + res.status + ').'));
+    err.status = res.status; throw err;
+  }
+  return data;
+}
+const tq = () => 'today=' + todayKey();
+function applyServerConfig(cfg){ if (cfg && typeof cfg === 'object') Object.assign(CONFIG, cfg); }
+function fromServerCheckins(list){ const cs = {}; (list || []).forEach(o => { const c = cleanCheckin(o); if (c) cs[c.date] = c; }); return cs; }
+async function loadAccountData(){
+  const [st, cs] = await Promise.all([api('/api/settings/?' + tq()), api('/api/checkins/')]);
+  state = { checkins: fromServerCheckins(cs.checkins), settings: cleanSettings(st) };
+}
+async function apiPutSettings(){
+  try{ state.settings = cleanSettings(await api('/api/settings/?' + tq(), { method:'PUT', body: state.settings })); setSync('server'); }
+  catch(e){ toast(e.message); setSync('error'); }
+}
+// Recompute the forecast and plan: from the server's ML model when signed in, on this device otherwise.
+async function refresh(){
+  if (API.on && API.user){
+    try{
+      const [f, p] = await Promise.all([api('/api/forecast/?days=3&' + tq()), api('/api/plan/?' + tq())]);
+      derived = { forecast: f.days, plan: p.plan,
+        info: { n: f.n, crashCount: f.crashCount || 0, method: f.method, metrics: f.metrics, planMethod: p.plan && p.plan.method } };
+      setSync('server');
+    }catch(e){
+      if (e.status === 401 || e.status === 403){ API.user = null; } else { setSync('error'); toast(e.message); }
+    }
+  } else if (!API.on){
+    const M = model();
+    derived = { forecast: predict(3), plan: plan(), info: M ? { n: M.n, crashCount: M.crashCount, method: 'local' } : null };
+  }
+  render();
+}
+function updateWho(){
+  const who = $('#who'), out = $('#signOut');
+  if (API.on && API.user){ who.textContent = 'Signed in as ' + (API.user.name || API.user.username); who.hidden = false; out.hidden = false; }
+  else { who.hidden = true; out.hidden = true; }
+}
+function renderAuth(){
+  const mode = renderAuth._mode || 'signin';
+  const err = h('p',{class:'parsenote', role:'alert', style:'color:var(--danger)'}, renderAuth._err || '');
+  const user = h('input',{id:'aUser', autocomplete:'username', required:true, maxlength:'30'});
+  const pass = h('input',{id:'aPass', type:'password', autocomplete: mode === 'signin' ? 'current-password' : 'new-password', required:true});
+  const name = h('input',{id:'aName', autocomplete:'given-name', maxlength:'40'});
+  const submit = h('button',{class:'btn primary', type:'submit'}, mode === 'signin' ? 'Sign in' : 'Create account');
+  const form = h('form',{class:'card', style:'max-width:440px;margin:0 auto', onsubmit: async (e) => {
+    e.preventDefault();
+    submit.disabled = true; submit.textContent = 'Please wait…';
+    try{
+      await api('/api/auth/csrf/');
+      const body = { username: user.value.trim(), password: pass.value };
+      if (mode === 'signup') body.name = name.value.trim();
+      const me = await api(mode === 'signin' ? '/api/auth/login/' : '/api/auth/register/', { method:'POST', body });
+      API.user = me.user; applyServerConfig(me.config); renderAuth._err = ''; renderAuth._mode = 'signin';
+      await loadAccountData(); syncDraftFromToday();
+      toast(mode === 'signin' ? 'Welcome back' : 'Account created');
+      await refresh();
+    }catch(ex){ renderAuth._err = ex.message; render(); }
+  }},
+    h('h2',{style:'margin:0 0 4px'}, mode === 'signin' ? 'Sign in' : 'Create your account'),
+    h('p',{style:'margin:0 0 16px;color:var(--ink-soft)'}, mode === 'signin' ? 'Your check-ins, forecast and plan are saved to your account.' : 'Pick a username and a password of at least 8 characters.'),
+    mode === 'signup' ? h('div',{class:'field'}, h('label',{for:'aName'}, 'Your first name (optional)'), name) : null,
+    h('div',{class:'field'}, h('label',{for:'aUser'}, 'Username'), user),
+    h('div',{class:'field'}, h('label',{for:'aPass'}, 'Password'), pass),
+    err,
+    h('div',{class:'row', style:'margin-top:8px'}, submit,
+      h('button',{class:'linkbtn', type:'button', onclick:() => { renderAuth._mode = mode === 'signin' ? 'signup' : 'signin'; renderAuth._err = ''; render(); }},
+        mode === 'signin' ? 'New here? Create an account' : 'Have an account? Sign in')));
+  return [h('div',{class:'headrow'}, h('div',null, h('span',{class:'hand'}, 'Money that plans around your energy'), h('h1',null,'Welcome to Spoon Bank'))), form];
+}
+async function signOut(){
+  closeSettings();
+  try{ await api('/api/auth/logout/', { method:'POST' }); }catch(e){}
+  API.user = null; state = { checkins:{}, settings: defaultSettings() }; derived = { forecast:null, plan:null, info:null };
+  renderCheckin._text = ''; renderCheckin._note = ''; renderAuth._mode = 'signin'; renderAuth._err = '';
+  render();
 }
 
 /* ---------- forecasting ---------- */
@@ -283,7 +375,7 @@ const ICON = {
 };
 function chart(){
   const t = todayKey();
-  const fc = predict(3).filter(d => !d.actual);
+  const fc = (derived.forecast || []).filter(d => !d.actual);
   const start = addDays(t, -20);
   const cols = [];
   for (let i = 0; i < 21; i++){ const k = addDays(start, i); cols.push({ k, v:S(k), kind:'past' }); }
@@ -382,7 +474,7 @@ function renderCheckin(){
   ];
 }
 function renderForecast(){
-  const days = predict(3);
+  const days = derived.forecast || [];
   const head = h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 2 of 3 · Forecast'), h('h1',null,'A weather report for your energy'), h('p',{class:'lede'}, 'The next three days, with how sure we are. Less sure means a bigger buffer.')), h('span',{class:'hand'}, 'Embrace uncertainty, prep smarter'));
   if (!days.length) return [head, emptyState()];
   const names = ['Today','Tomorrow','Day 3'];
@@ -405,22 +497,31 @@ function renderForecast(){
   });
   const chartCard = h('div',{class:'card chartcard'}, h('h3',null,'Your last three weeks and what’s ahead'), h('div',{class:'chartwrap'}, chart()),
     h('div',{class:'legend'}, h('span',null, h('i',{style:'background:var(--brand)'}), 'Checked in'), h('span',null, h('i',{style:'background:var(--brand);opacity:.3;outline:1px dashed var(--brand)'}), 'Forecast, with likely range'), h('span',null, h('i',{style:'background:var(--sun)'}), 'Today')));
-  const M = model();
-  const how = h('div',{class:'card how'}, h('h3',null,'How the forecast works'),
-    h('p',null,'It learns only from your own check-ins: your recent average, your usual level, which weekdays tend to run higher or lower, and whether strong streaks are usually followed by a dip.'),
+  const I = derived.info || { n:0, crashCount:0 };
+  const how = h('div',{class:'card how'}, h('h3',null,'How the forecast works'));
+  if (I.method === 'ml' && I.metrics){
+    const o = I.metrics.overall, src = I.metrics.sources || {};
+    how.append(
+      h('p',null,'A machine-learning model (gradient-boosted quantile regression) predicts each day from your recent check-ins, your weekday rhythm, streaks of strong or low days, and how you usually respond after pushing hard.'),
+      h('p',null,'It was trained on ' + (src.real_people ? src.real_people + ' real and ' : '') + (src.simulated_people || 0) + ' simulated people. On people it had never seen, it was off by ' + o.model_mae.toFixed(1) + ' spoons on average, versus ' + o.usual_level_mae.toFixed(1) + ' for simply guessing their usual level, and its 80% range held the real value ' + Math.round(o.range_coverage * 100) + '% of the time.'));
+  } else {
+    how.append(h('p',null,'It learns only from your own check-ins: your recent average, your usual level, which weekdays tend to run higher or lower, and whether strong streaks are usually followed by a dip.'));
+    if (I.method === 'baseline') how.append(h('p',null,'No machine-learning model has been trained on the server yet, so this uses pattern rules. Run “python manage.py train_forecaster” to switch to the model.'));
+  }
+  how.append(
     h('p',null,'Each day gets a likely range. The wider the range, the lower the confidence, and the more the planner keeps in your buffer.'),
-    h('p',{style:'margin:0'}, 'Based on ' + M.n + ' check-in' + (M.n === 1 ? '' : 's') + (M.crashCount ? ', including ' + M.crashCount + ' strong streak' + (M.crashCount === 1 ? '' : 's') + ' to learn from.' : '.')));
+    h('p',{style:'margin:0'}, 'Based on ' + I.n + ' check-in' + (I.n === 1 ? '' : 's') + (I.crashCount ? ', including ' + I.crashCount + ' strong streak' + (I.crashCount === 1 ? '' : 's') + ' to learn from.' : '.')));
   return [head, sampleBanner(), grid, chartCard, how];
 }
 function renderWeek(){
   const head = h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 3 of 3 · Planner'), h('h1',null,'Work, buffer and rest, balanced'), h('p',{class:'lede'}, 'Every suggestion comes with a plain-language reason, and you can change any day.')), h('span',{class:'hand'}, 'Realistic, not robotic'));
-  const P = plan();
+  const P = derived.plan;
   if (!P) return [head, emptyState()];
   const st = state.settings;
   const tot = 7;
   const bar = h('div',{class:'weekbar', role:'img', 'aria-label': P.counts.work + ' work days, ' + P.counts.light + ' light days, ' + P.counts.rest + ' rest days'},
     h('span',{class:'wk-work', style:'flex:' + P.counts.work}), h('span',{class:'wk-light', style:'flex:' + P.counts.light}), h('span',{class:'wk-rest', style:'flex:' + P.counts.rest}));
-  const legend = h('div',{class:'legend'}, h('span',null, h('i',{class:'wk-work'}), 'Work (' + P.counts.work + 'd)'), h('span',null, h('i',{class:'wk-light'}), 'Light work (' + P.counts.light + 'd)'), h('span',null, h('i',{class:'wk-rest'}), 'Planned rest (' + P.counts.rest + 'd)'), h('span',null, 'Saving ' + npr(P.planned) + ' this week'));
+  const legend = h('div',{class:'legend'}, h('span',null, h('i',{class:'wk-work'}), 'Work (' + P.counts.work + 'd)'), h('span',null, h('i',{class:'wk-light'}), 'Light work (' + P.counts.light + 'd)'), h('span',null, h('i',{class:'wk-rest'}), 'Planned rest (' + P.counts.rest + 'd)'), h('span',null, 'Saving ' + npr(P.planned) + ' this week'), (derived.info && derived.info.planMethod) ? h('span',null, derived.info.planMethod) : null);
   const pct = st.billsGoal ? Math.min(100, Math.round(st.buffer / st.billsGoal * 100)) : 0;
   const hardDays = st.dailyEarn ? Math.floor(st.buffer / st.dailyEarn) : 0;
   const t = todayKey();
@@ -461,6 +562,11 @@ function renderWeek(){
 }
 
 function render(){
+  const gate = API.on && !API.user;
+  document.querySelector('.tabs').hidden = gate;
+  $('#openSettings').hidden = gate;
+  updateWho();
+  if (gate){ $('#main').replaceChildren(...renderAuth()); return; }
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
   const main = $('#main');
   const kids = view === 'forecast' ? renderForecast() : view === 'week' ? renderWeek() : renderCheckin();
@@ -470,21 +576,27 @@ function go(v){ view = v; if (location.hash !== '#' + v) history.replaceState(nu
 
 /* ---------- actions ---------- */
 function syncDraftFromToday(){ const c = state.checkins[todayKey()]; if (c){ draft.energy = c.energy; draft.pain = c.pain; draft.focus = c.focus; } }
-function saveCheckin(){
-  const c = { date: todayKey(), energy: draft.energy, pain: draft.pain, focus: draft.focus, source: draft.source, at: Date.now() };
-  state.checkins[c.date] = c;
-  saveLocal(); cloudSetCheckin(c);
+async function saveCheckin(){
+  let c = { date: todayKey(), energy: draft.energy, pain: draft.pain, focus: draft.focus, source: draft.source, at: Date.now() };
+  if (API.on && API.user){
+    try{ c = cleanCheckin(await api('/api/checkins/' + c.date + '/?' + tq(), { method:'PUT', body: c })) || c; }
+    catch(e){ toast(e.message); return; }
+    state.checkins[c.date] = c;
+  } else {
+    state.checkins[c.date] = c;
+    saveLocal(); cloudSetCheckin(c);
+  }
   renderCheckin._note = '';
   toast('Saved today’s check-in: ' + spoonsOf(c) + '/10 spoons');
-  render();
+  await refresh();
 }
-function changeBuffer(delta, msg){
+async function changeBuffer(delta, msg){
   state.settings.buffer = Math.max(0, state.settings.buffer + delta);
-  saveSettings(); toast(msg); render();
+  await saveSettings(); toast(msg); await refresh();
 }
-function setOverride(date, type){
+async function setOverride(date, type){
   if (type) state.settings.overrides[date] = type; else delete state.settings.overrides[date];
-  saveSettings(); render();
+  await saveSettings(); await refresh();
 }
 
 /* words -> levels */
@@ -530,7 +642,15 @@ async function parseText(text){
   if (!text){ renderCheckin._note = 'Type or say how you feel first.'; render(); return; }
   const btn = $('#parseBtn'); if (btn){ btn.disabled = true; btn.textContent = 'Reading…'; }
   let res = null, by = 'keywords';
-  try{ res = await aiParse(text); if (res && Object.keys(res).length) by = 'Claude'; else res = null; }catch(e){ res = null; }
+  try{
+    if (API.on && API.user){
+      const r = await api('/api/parse/', { method:'POST', body:{ text } });
+      res = {}; ['energy','pain','focus'].forEach(f => { if (r[f]) res[f] = r[f]; });
+      by = r.by; if (!Object.keys(res).length) res = null;
+    } else {
+      res = await aiParse(text); if (res && Object.keys(res).length) by = 'Claude'; else res = null;
+    }
+  }catch(e){ res = null; }
   if (!res) res = localParse(text);
   const got = ['energy','pain','focus'].filter(f => res[f] != null);
   if (!got.length){
@@ -603,7 +723,17 @@ function webSpeechAdapter(){
 }
 
 /* ---------- sample data ---------- */
-function loadSample(){
+async function loadSample(){
+  if (API.on && API.user){
+    try{
+      const r = await api('/api/sample/?' + tq(), { method:'POST' });
+      state = { checkins: fromServerCheckins(r.checkins), settings: cleanSettings(r.settings) };
+    }catch(e){ toast(e.message); return; }
+    renderCheckin._note = ''; renderCheckin._text = '';
+    closeSettings(); toast('Loaded four weeks of Maya’s check-ins');
+    view = 'forecast'; history.replaceState(null, '', '#forecast'); await refresh(); window.scrollTo(0,0);
+    return;
+  }
   let seed = 7;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const combos = [];
@@ -624,14 +754,19 @@ function loadSample(){
   renderCheckin._note = ''; renderCheckin._text = '';
   closeSettings();
   toast('Loaded four weeks of Maya’s check-ins');
-  go('forecast');
+  view = 'forecast'; history.replaceState(null, '', '#forecast'); await refresh(); window.scrollTo(0,0);
 }
-function clearAll(){
-  state = { checkins:{}, settings: { ...defaultSettings(), updatedAt: Date.now() } };
-  saveLocal(); cloudReplaceAll();
+async function clearAll(){
+  if (API.on && API.user){
+    try{ const r = await api('/api/checkins/', { method:'DELETE' }); state = { checkins:{}, settings: cleanSettings(r.settings) }; }
+    catch(e){ toast(e.message); return; }
+  } else {
+    state = { checkins:{}, settings: { ...defaultSettings(), updatedAt: Date.now() } };
+    saveLocal(); cloudReplaceAll();
+  }
   renderCheckin._note = ''; renderCheckin._text = '';
   draft.energy = 2; draft.pain = 1; draft.focus = 2;
-  closeSettings(); toast('All data cleared'); go('checkin');
+  closeSettings(); toast('All data cleared'); view = 'checkin'; history.replaceState(null, '', '#checkin'); await refresh();
 }
 
 /* ---------- settings dialog ---------- */
@@ -645,12 +780,12 @@ function openSettings(){
 function closeSettings(){ if (dlg.open) dlg.close ? dlg.close() : dlg.removeAttribute('open'); }
 $('#openSettings').addEventListener('click', openSettings);
 $('#closeSettings').addEventListener('click', closeSettings);
-$('#saveSettings').addEventListener('click', () => {
+$('#saveSettings').addEventListener('click', async () => {
   const num = (id, def) => { const x = Number($(id).value); return Number.isFinite(x) && x >= 0 ? x : def; };
   const st = state.settings;
   st.name = $('#sName').value.trim().slice(0,40);
   st.dailyEarn = num('#sEarn', st.dailyEarn); st.billsGoal = num('#sGoal', st.billsGoal); st.buffer = num('#sBuf', st.buffer);
-  saveSettings(); closeSettings(); toast('Settings saved'); render();
+  closeSettings(); await saveSettings(); toast('Settings saved'); await refresh();
 });
 $('#loadSample').addEventListener('click', loadSample);
 $('#askClear').addEventListener('click', () => { $('#confirmClear').hidden = false; $('#doClear').focus(); });
@@ -662,15 +797,35 @@ document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () =>
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (['checkin','forecast','week'].includes(v) && v !== view){ view = v; render(); } });
 loadLocal(); pruneOverrides(); syncDraftFromToday();
 { const v = location.hash.slice(1); if (['checkin','forecast','week'].includes(v)) view = v; }
-render();
 const useBrowserVoice = () => { const w = webSpeechAdapter(); if (w) wireDictation(w); };
-if (window.claude && claude.use){
-  // Inside Claude: use Claude's dictation, Claude for reading check-ins, and private cloud sync.
-  claude.use('dictation').then(d => { if (d) wireDictation(d); else useBrowserVoice(); }).catch(useBrowserVoice);
-  claude.use('sample').then(s => { sample = s || null; }).catch(()=>{});
-  connectCloud().then(() => { syncDraftFromToday(); render(); });
-} else {
-  // Running on its own (for example from VS Code): data stays in this browser, voice uses the browser.
-  useBrowserVoice();
-}
+$('#signOut').addEventListener('click', signOut);
+(async () => {
+  const inClaude = !!(window.claude && claude.use);
+  let me = null;
+  if (!inClaude && location.protocol.startsWith('http')){
+    try { me = await withTimeout(api('/api/auth/me/'), 4000); } catch(e){ me = null; }
+  }
+  if (me && typeof me.authenticated === 'boolean'){
+    // Served by the Django backend: accounts, server storage and the ML forecaster.
+    API.on = true; applyServerConfig(me.config);
+    state = { checkins:{}, settings: defaultSettings() };
+    useBrowserVoice();
+    if (me.authenticated){
+      API.user = me.user;
+      try { await loadAccountData(); } catch(e){ toast(e.message); }
+      syncDraftFromToday();
+    }
+    return refresh();
+  }
+  await refresh();
+  if (inClaude){
+    // Inside Claude: Claude's dictation, Claude for reading check-ins, and private cloud sync.
+    claude.use('dictation').then(d => { if (d) wireDictation(d); else useBrowserVoice(); }).catch(useBrowserVoice);
+    claude.use('sample').then(s => { sample = s || null; }).catch(()=>{});
+    connectCloud().then(() => { syncDraftFromToday(); refresh(); });
+  } else {
+    // Running on its own (e.g. Live Server): data stays in this browser, voice uses the browser.
+    useBrowserVoice();
+  }
+})();
 })();

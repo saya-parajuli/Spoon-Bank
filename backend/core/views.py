@@ -1,0 +1,171 @@
+"""The Spoon Bank API. Every endpoint needs a signed-in user and only sees that user's data."""
+from datetime import date, timedelta
+
+from django.db import transaction
+from django.utils import timezone
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+
+from ml import config as C
+from ml.forecaster import forecast, model_info
+from ml.planner import plan
+
+from .models import CheckIn, get_profile
+from .parsing import parse_checkin
+from .sample import maya_checkins
+
+TYPES = {"work", "light", "rest"}
+
+
+def _today(request):
+    """The browser's local date, if it's sensible; otherwise the server's."""
+    server = timezone.localdate()
+    raw = request.query_params.get("today") or request.data.get("today") if hasattr(request, "data") else None
+    try:
+        d = date.fromisoformat(str(raw))
+        if abs((d - server).days) <= 1:
+            return d
+    except (TypeError, ValueError):
+        pass
+    return server
+
+
+def _parse_day(s):
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        return None
+
+
+def checkin_json(c):
+    return {"date": c.date.isoformat(), "energy": c.energy, "pain": c.pain, "focus": c.focus,
+            "source": c.source, "spoons": c.spoons, "at": int(c.updated_at.timestamp() * 1000)}
+
+
+def settings_json(p, today=None):
+    if today:  # drop re-planned days that are in the past
+        keep = {k: v for k, v in (p.overrides or {}).items() if k >= today.isoformat()}
+        if keep != p.overrides:
+            p.overrides = keep
+            p.save(update_fields=["overrides"])
+    return {"name": p.name, "dailyEarn": p.daily_earn, "billsGoal": p.bills_goal, "buffer": p.buffer,
+            "overrides": p.overrides or {}, "sample": p.is_sample,
+            "updatedAt": int(p.updated_at.timestamp() * 1000) if p.updated_at else 0}
+
+
+def _history(user):
+    return {c.date: c.spoons for c in CheckIn.objects.filter(user=user)}
+
+
+@api_view(["GET", "PUT"])
+def settings_view(request):
+    p = get_profile(request.user)
+    if request.method == "PUT":
+        d = request.data
+        errors = {}
+
+        def amount(key, attr, top=100_000_000):
+            if key in d:
+                try:
+                    v = int(round(float(d[key])))
+                    if not 0 <= v <= top:
+                        raise ValueError
+                    setattr(p, attr, v)
+                except (TypeError, ValueError):
+                    errors[key] = "Must be a number from 0 upward."
+
+        if "name" in d:
+            p.name = str(d["name"]).strip()[:40]
+        amount("dailyEarn", "daily_earn")
+        amount("billsGoal", "bills_goal")
+        amount("buffer", "buffer")
+        if "overrides" in d:
+            ov = d["overrides"] if isinstance(d["overrides"], dict) else {}
+            p.overrides = {k: v for k, v in ov.items() if _parse_day(k) and v in TYPES}
+        if errors:
+            return Response({"error": "Some settings weren’t valid.", "fields": errors}, status=400)
+        p.save()
+    return Response(settings_json(p, _today(request)))
+
+
+@api_view(["GET", "DELETE"])
+def checkins(request):
+    qs = CheckIn.objects.filter(user=request.user)
+    if request.method == "DELETE":  # clear everything and start fresh
+        with transaction.atomic():
+            qs.delete()
+            p = get_profile(request.user)
+            p.buffer, p.overrides, p.is_sample = 0, {}, False
+            p.daily_earn, p.bills_goal = C.DEFAULT_DAILY_EARN, C.DEFAULT_BILLS_GOAL
+            p.save()
+        return Response({"checkins": [], "settings": settings_json(p)})
+    days = request.query_params.get("days")
+    if days and days.isdigit():
+        qs = qs.filter(date__gte=_today(request) - timedelta(days=int(days)))
+    return Response({"checkins": [checkin_json(c) for c in qs]})
+
+
+@api_view(["PUT", "DELETE"])
+def checkin_detail(request, day):
+    d = _parse_day(day)
+    if not d or d > _today(request):
+        return Response({"error": "Use a date like 2026-12-14, not in the future."}, status=400)
+    if request.method == "DELETE":
+        CheckIn.objects.filter(user=request.user, date=d).delete()
+        return Response(status=204)
+    vals = {}
+    for k in ("energy", "pain", "focus"):
+        try:
+            v = int(request.data.get(k))
+        except (TypeError, ValueError):
+            v = 0
+        if v not in (1, 2, 3):
+            return Response({"error": f"{k} must be 1 (low), 2 (medium) or 3 (high)."}, status=400)
+        vals[k] = v
+    vals["source"] = "voice" if request.data.get("source") == "voice" else "tap"
+    c, _ = CheckIn.objects.update_or_create(user=request.user, date=d, defaults=vals)
+    return Response(checkin_json(c))
+
+
+@api_view(["POST"])
+def load_sample(request):
+    """Replace this account's data with four weeks of Maya's sample check-ins."""
+    today = _today(request)
+    with transaction.atomic():
+        CheckIn.objects.filter(user=request.user).delete()
+        CheckIn.objects.bulk_create([CheckIn(user=request.user, **c) for c in maya_checkins(today)])
+        p = get_profile(request.user)
+        p.name, p.daily_earn, p.bills_goal, p.buffer = "Maya", 2000, 12000, 1500
+        p.overrides, p.is_sample = {}, True
+        p.save()
+    qs = CheckIn.objects.filter(user=request.user)
+    return Response({"checkins": [checkin_json(c) for c in qs], "settings": settings_json(p)})
+
+
+@api_view(["GET"])
+def forecast_view(request):
+    try:
+        days = int(request.query_params.get("days", 3))
+    except ValueError:
+        days = 3
+    return Response(forecast(_history(request.user), _today(request), days))
+
+
+@api_view(["GET"])
+def plan_view(request):
+    fc = forecast(_history(request.user), _today(request), C.HORIZON)
+    result = plan(fc["days"], get_profile(request.user))
+    return Response({"plan": result, "forecast": {k: v for k, v in fc.items() if k != "days"}})
+
+
+@api_view(["POST"])
+def parse_view(request):
+    text = str(request.data.get("text", ""))[:600]
+    if not text.strip():
+        return Response({"error": "Say or type how you feel first."}, status=400)
+    return Response(parse_checkin(text))
+
+
+@api_view(["GET"])
+def model_view(request):
+    return Response(model_info())

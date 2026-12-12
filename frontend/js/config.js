@@ -1,6 +1,12 @@
-/* Spoon Bank settings: change how the system behaves without touching app.js.
+/* Spoon Bank settings for the app in the browser.
+   When the Django backend serves the app, spoonWeights / highAt / mediumAt / maxWorkDaysInARow
+   come from backend/ml/config.py instead, so both sides agree.
+   Spoon Bank settings: change how the system behaves without touching app.js.
    Spoons run from 1 to 10. Check-in levels are 1 (low), 2 (medium), 3 (high). */
 window.CONFIG = {
+  // Where the Django API lives. Empty = the same server that serves this page.
+  apiBase: "",
+
   // How a check-in turns into spoons. Should add up to 1. Pain counts against you.
   spoonWeights: { energy: 0.5, pain: 0.25, focus: 0.25 },
 

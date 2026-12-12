@@ -27,10 +27,11 @@
   <button class="iconbtn" id="openSettings" aria-haspopup="dialog">⚙ Settings</button>
 </claude-header>
 
-<main id="main"></main>
+<main id="main"><p style="color:var(--ink-soft)">Loading…</p></main>
 
 <dialog id="settings" aria-labelledby="setTitle">
   <h2 id="setTitle">Settings</h2>
+  <div class="row" style="margin-bottom:14px"><span class="sync" id="who" hidden></span><button class="btn small" id="signOut" hidden>Sign out</button></div>
   <div class="field"><label for="sName">Your name</label><input id="sName" maxlength="40" autocomplete="given-name"></div>
   <div class="field"><label for="sEarn">What you earn on a full work day (NPR)</label><input id="sEarn" type="number" min="0" step="100"><small>A hard day costs you about this much, so it sets the buffer size.</small></div>
   <div class="field"><label for="sGoal">Monthly rent &amp; bills (NPR)</label><input id="sGoal" type="number" min="0" step="500"><small>Your buffer goal.</small></div>
