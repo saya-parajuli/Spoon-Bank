@@ -12,7 +12,7 @@ frontend/            the web app (HTML, CSS, JavaScript)
   js/app.js          the app
 backend/             Django server + API + machine learning
   spoonbank/         project settings and URLs
-  accounts/          sign up, sign in, sign out
+  accounts/          sign up, sign in, sign out, password reset by email
   core/              check-ins, settings, API endpoints, sentence reading
   ml/                features, simulated users, training, forecaster, planner
     config.py        numbers that shape the score, forecast and planner
@@ -44,6 +44,19 @@ If PowerShell refuses to run `Activate.ps1`, run `Set-ExecutionPolicy -Scope Cur
 On macOS or Linux, use `python3 -m venv ../.venv`, `source ../.venv/bin/activate` and `cp .env.example .env`.
 
 **Every time after that:** activate the environment (`..\.venv\Scripts\Activate.ps1` from `backend`), then `python manage.py runserver`. You can also press F5 in VS Code and pick “Django: run Spoon Bank”.
+
+### Password reset emails
+
+New accounts need an email, and the sign-in screen has **Forgot password?** (it accepts a username or an email). It sends a link that works for 1 hour and only once. Accounts made before this can add an email in **Settings**.
+
+Until you set up email, reset emails are **printed in the runserver terminal**: copy the link from there into your browser. To send real emails through Gmail:
+
+1. Turn on 2-Step Verification for the Gmail account at myaccount.google.com/security.
+2. Create an App Password at https://myaccount.google.com/apppasswords. Google shows 16 letters.
+3. In `backend/.env`, set `EMAIL_HOST=smtp.gmail.com`, `EMAIL_HOST_USER` to the Gmail address, `EMAIL_HOST_PASSWORD` to the 16 letters with no spaces, and `DEFAULT_FROM_EMAIL=Spoon Bank <that address>`.
+4. Restart `runserver`.
+
+Use a personal Gmail rather than a college or work account, because those often block App Passwords. Never commit `.env`: it's already in `.gitignore`.
 
 Optional extras:
 
@@ -81,10 +94,12 @@ All endpoints except sign-in need a signed-in session. Each user only ever sees 
 | Method | Path | What it does |
 | --- | --- | --- |
 | GET | `/api/auth/me/` | Who is signed in, plus shared config |
-| POST | `/api/auth/register/` | Create an account `{username, password, name}` |
-| POST | `/api/auth/login/` | Sign in `{username, password}` |
+| POST | `/api/auth/register/` | Create an account `{username, email, password, name}` |
+| POST | `/api/auth/login/` | Sign in `{username, password}`; `username` can also be the email |
 | POST | `/api/auth/logout/` | Sign out |
-| GET / PUT | `/api/settings/` | Name, daily earnings, bills goal, buffer, re-planned days |
+| POST | `/api/auth/password-reset/` | Email a reset link `{identifier}` (username or email). Same answer whether or not the account exists; 5 per hour |
+| POST | `/api/auth/password-reset/confirm/` | Set a new password `{uid, token, password}` and sign in |
+| GET / PUT | `/api/settings/` | Name, email, daily earnings, bills goal, buffer, re-planned days |
 | GET / DELETE | `/api/checkins/` | All check-ins / delete everything |
 | PUT / DELETE | `/api/checkins/<YYYY-MM-DD>/` | Save or remove one day `{energy, pain, focus}` (1–3) |
 | POST | `/api/sample/` | Replace data with Maya's sample weeks |

@@ -62,7 +62,7 @@ function cleanSettings(o){
   const num = (v, def) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : def; };
   const ov = {};
   if (o.overrides && typeof o.overrides === 'object') for (const k in o.overrides){ if (/^\d{4}-\d{2}-\d{2}$/.test(k) && ['work','light','rest'].includes(o.overrides[k])) ov[k] = o.overrides[k]; }
-  return { name: String(o.name||'').slice(0,40), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), overrides: ov, sample: !!o.sample, updatedAt: Number(o.updatedAt)||0 };
+  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), overrides: ov, sample: !!o.sample, updatedAt: Number(o.updatedAt)||0 };
 }
 function loadLocal(){
   try{
@@ -202,36 +202,71 @@ function updateWho(){
   if (API.on && API.user){ who.textContent = 'Signed in as ' + (API.user.name || API.user.username); who.hidden = false; out.hidden = false; }
   else { who.hidden = true; out.hidden = true; }
 }
+let resetParams = null; // {uid, token} when the page was opened from a password reset email
 function renderAuth(){
-  const mode = renderAuth._mode || 'signin';
+  const mode = resetParams ? 'reset' : (renderAuth._mode || 'signin');
+  const switchTo = m => { renderAuth._mode = m; renderAuth._err = ''; renderAuth._msg = ''; render(); };
+  const field = (id, label, attrs, hint) => h('div',{class:'field'}, h('label',{for:id}, label), h('input',{id, ...attrs}), hint ? h('small',null,hint) : null);
+  const TEXT = {
+    signin: ['Sign in', 'Your check-ins, forecast and plan are saved to your account.', 'Sign in'],
+    signup: ['Create your account', 'Pick a username, add your email, and choose a password of at least 8 characters.', 'Create account'],
+    forgot: ['Forgot your password?', 'Enter your username or email, and we’ll email you a link to choose a new password.', 'Send reset link'],
+    reset:  ['Choose a new password', 'At least 8 characters. You’ll be signed in straight after.', 'Save new password']
+  }[mode];
+  const fields = {
+    signin: [field('aUser','Username or email',{autocomplete:'username', required:true, maxlength:'254'}),
+             field('aPass','Password',{type:'password', autocomplete:'current-password', required:true})],
+    signup: [field('aName','Your first name (optional)',{autocomplete:'given-name', maxlength:'40'}),
+             field('aUser','Username',{autocomplete:'username', required:true, maxlength:'30'}),
+             field('aEmail','Email',{type:'email', autocomplete:'email', required:true, maxlength:'254'}, 'Only used to send you a link if you forget your password.'),
+             field('aPass','Password',{type:'password', autocomplete:'new-password', required:true})],
+    forgot: [field('aId','Username or email',{autocomplete:'username', required:true, maxlength:'254'})],
+    reset:  [field('aPass','New password',{type:'password', autocomplete:'new-password', required:true}),
+             field('aPass2','New password again',{type:'password', autocomplete:'new-password', required:true})]
+  }[mode];
+  const links = {
+    signin: [h('button',{class:'linkbtn', type:'button', onclick:() => switchTo('forgot')}, 'Forgot password?'),
+             h('button',{class:'linkbtn', type:'button', onclick:() => switchTo('signup')}, 'New here? Create an account')],
+    signup: [h('button',{class:'linkbtn', type:'button', onclick:() => switchTo('signin')}, 'Have an account? Sign in')],
+    forgot: [h('button',{class:'linkbtn', type:'button', onclick:() => switchTo('signin')}, 'Back to sign in')],
+    reset:  [h('button',{class:'linkbtn', type:'button', onclick:() => { resetParams = null; history.replaceState(null, '', location.pathname); switchTo('signin'); }}, 'Cancel')]
+  }[mode];
+  const msg = renderAuth._msg ? h('p',{class:'banner', role:'status', style:'margin:0 0 12px'}, renderAuth._msg) : null;
   const err = h('p',{class:'parsenote', role:'alert', style:'color:var(--danger)'}, renderAuth._err || '');
-  const user = h('input',{id:'aUser', autocomplete:'username', required:true, maxlength:'30'});
-  const pass = h('input',{id:'aPass', type:'password', autocomplete: mode === 'signin' ? 'current-password' : 'new-password', required:true});
-  const name = h('input',{id:'aName', autocomplete:'given-name', maxlength:'40'});
-  const submit = h('button',{class:'btn primary', type:'submit'}, mode === 'signin' ? 'Sign in' : 'Create account');
+  const submit = h('button',{class:'btn primary', type:'submit'}, TEXT[2]);
+  const val = id => { const el = document.getElementById(id); return el ? el.value : ''; };
   const form = h('form',{class:'card', style:'max-width:440px;margin:0 auto', onsubmit: async (e) => {
     e.preventDefault();
-    submit.disabled = true; submit.textContent = 'Please wait…';
+    submit.disabled = true; submit.textContent = 'Please wait…'; err.textContent = '';
     try{
       await api('/api/auth/csrf/');
-      const body = { username: user.value.trim(), password: pass.value };
-      if (mode === 'signup') body.name = name.value.trim();
-      const me = await api(mode === 'signin' ? '/api/auth/login/' : '/api/auth/register/', { method:'POST', body });
-      API.user = me.user; applyServerConfig(me.config); renderAuth._err = ''; renderAuth._mode = 'signin';
+      if (mode === 'forgot'){
+        const r = await api('/api/auth/password-reset/', { method:'POST', body:{ identifier: val('aId').trim() } });
+        renderAuth._mode = 'signin'; renderAuth._err = ''; renderAuth._msg = r.message; render(); return;
+      }
+      let me;
+      if (mode === 'reset'){
+        if (val('aPass') !== val('aPass2')) throw new Error('The two passwords don’t match.');
+        me = await api('/api/auth/password-reset/confirm/', { method:'POST', body:{ uid: resetParams.uid, token: resetParams.token, password: val('aPass') } });
+        resetParams = null; history.replaceState(null, '', location.pathname + '#checkin');
+      } else {
+        const body = { username: val('aUser').trim(), password: val('aPass') };
+        if (mode === 'signup'){ body.name = val('aName').trim(); body.email = val('aEmail').trim(); }
+        me = await api(mode === 'signin' ? '/api/auth/login/' : '/api/auth/register/', { method:'POST', body });
+      }
+      API.user = me.user; applyServerConfig(me.config);
+      renderAuth._err = ''; renderAuth._msg = ''; renderAuth._mode = 'signin';
       await loadAccountData(); syncDraftFromToday();
-      toast(mode === 'signin' ? 'Welcome back' : 'Account created');
+      toast(mode === 'signup' ? 'Account created' : mode === 'reset' ? 'Password changed. You’re signed in.' : 'Welcome back');
       await refresh();
-    }catch(ex){ renderAuth._err = ex.message; render(); }
+    }catch(ex){
+      err.textContent = ex.message; submit.disabled = false; submit.textContent = TEXT[2];
+    }
   }},
-    h('h2',{style:'margin:0 0 4px'}, mode === 'signin' ? 'Sign in' : 'Create your account'),
-    h('p',{style:'margin:0 0 16px;color:var(--ink-soft)'}, mode === 'signin' ? 'Your check-ins, forecast and plan are saved to your account.' : 'Pick a username and a password of at least 8 characters.'),
-    mode === 'signup' ? h('div',{class:'field'}, h('label',{for:'aName'}, 'Your first name (optional)'), name) : null,
-    h('div',{class:'field'}, h('label',{for:'aUser'}, 'Username'), user),
-    h('div',{class:'field'}, h('label',{for:'aPass'}, 'Password'), pass),
-    err,
-    h('div',{class:'row', style:'margin-top:8px'}, submit,
-      h('button',{class:'linkbtn', type:'button', onclick:() => { renderAuth._mode = mode === 'signin' ? 'signup' : 'signin'; renderAuth._err = ''; render(); }},
-        mode === 'signin' ? 'New here? Create an account' : 'Have an account? Sign in')));
+    h('h2',{style:'margin:0 0 4px'}, TEXT[0]),
+    h('p',{style:'margin:0 0 16px;color:var(--ink-soft)'}, TEXT[1]),
+    msg, ...fields, err,
+    h('div',{class:'row', style:'margin-top:8px;gap:14px'}, submit, ...links));
   return [h('div',{class:'headrow'}, h('div',null, h('span',{class:'hand'}, 'Money that plans around your energy'), h('h1',null,'Welcome to Spoon Bank'))), form];
 }
 async function signOut(){
@@ -410,6 +445,12 @@ let view = 'checkin';
 const draft = { energy:2, pain:1, focus:2, source:'tap' };
 let dict = null, sample = null, listening = false, partialText = '';
 
+function emailBanner(){
+  if (!(API.on && API.user) || state.settings.email) return null;
+  return h('div',{class:'banner'},
+    h('span',{class:'grow'}, 'Add your email so you can reset your password if you ever forget it.'),
+    h('button',{class:'btn small', onclick:()=>{ openSettings(); setTimeout(() => $('#sEmail').focus(), 50); }}, 'Add email'));
+}
 function sampleBanner(){
   if (!state.settings.sample) return null;
   return h('div',{class:'banner'},
@@ -469,6 +510,7 @@ function renderCheckin(){
   }
   return [
     h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 1 of 3 · Check-in'), h('h1',null,'How many spoons today?'), h('p',{class:'lede'}, 'Tap, speak or type. About ten seconds, no forms, no guilt.'))),
+    emailBanner(),
     sampleBanner(),
     h('div',{class:'grid-checkin'}, form, h('div',null, tcard, recent))
   ];
@@ -562,11 +604,11 @@ function renderWeek(){
 }
 
 function render(){
-  const gate = API.on && !API.user;
+  const gate = API.on && (!API.user || !!resetParams);
   document.querySelector('.tabs').hidden = gate;
   $('#openSettings').hidden = gate;
   updateWho();
-  if (gate){ $('#main').replaceChildren(...renderAuth()); return; }
+  if (gate){ $('#sync').textContent = 'Not signed in'; $('#main').replaceChildren(...renderAuth()); return; }
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
   const main = $('#main');
   const kids = view === 'forecast' ? renderForecast() : view === 'week' ? renderWeek() : renderCheckin();
@@ -775,6 +817,7 @@ function openSettings(){
   const st = state.settings;
   $('#sName').value = st.name; $('#sEarn').value = st.dailyEarn; $('#sGoal').value = st.billsGoal; $('#sBuf').value = st.buffer;
   $('#confirmClear').hidden = true;
+  $('#emailField').hidden = !(API.on && API.user); $('#sEmail').value = st.email || '';
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open','');
 }
 function closeSettings(){ if (dlg.open) dlg.close ? dlg.close() : dlg.removeAttribute('open'); }
@@ -784,6 +827,7 @@ $('#saveSettings').addEventListener('click', async () => {
   const num = (id, def) => { const x = Number($(id).value); return Number.isFinite(x) && x >= 0 ? x : def; };
   const st = state.settings;
   st.name = $('#sName').value.trim().slice(0,40);
+  if (API.on && API.user) st.email = $('#sEmail').value.trim();
   st.dailyEarn = num('#sEarn', st.dailyEarn); st.billsGoal = num('#sGoal', st.billsGoal); st.buffer = num('#sBuf', st.buffer);
   closeSettings(); await saveSettings(); toast('Settings saved'); await refresh();
 });
@@ -801,6 +845,8 @@ const useBrowserVoice = () => { const w = webSpeechAdapter(); if (w) wireDictati
 $('#signOut').addEventListener('click', signOut);
 (async () => {
   const inClaude = !!(window.claude && claude.use);
+  const qp = new URLSearchParams(location.search);
+  if (qp.get('uid') && qp.get('token')) resetParams = { uid: qp.get('uid'), token: qp.get('token') };
   let me = null;
   if (!inClaude && location.protocol.startsWith('http')){
     try { me = await withTimeout(api('/api/auth/me/'), 4000); } catch(e){ me = null; }

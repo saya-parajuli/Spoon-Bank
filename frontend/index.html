@@ -33,6 +33,7 @@
   <h2 id="setTitle">Settings</h2>
   <div class="row" style="margin-bottom:14px"><span class="sync" id="who" hidden></span><button class="btn small" id="signOut" hidden>Sign out</button></div>
   <div class="field"><label for="sName">Your name</label><input id="sName" maxlength="40" autocomplete="given-name"></div>
+  <div class="field" id="emailField" hidden><label for="sEmail">Email for password reset</label><input id="sEmail" type="email" autocomplete="email" maxlength="254"><small>Only used to send you a link if you forget your password.</small></div>
   <div class="field"><label for="sEarn">What you earn on a full work day (NPR)</label><input id="sEarn" type="number" min="0" step="100"><small>A hard day costs you about this much, so it sets the buffer size.</small></div>
   <div class="field"><label for="sGoal">Monthly rent &amp; bills (NPR)</label><input id="sGoal" type="number" min="0" step="500"><small>Your buffer goal.</small></div>
   <div class="field"><label for="sBuf">Hard-day buffer saved so far (NPR)</label><input id="sBuf" type="number" min="0" step="100"></div>
