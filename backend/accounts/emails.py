@@ -20,7 +20,7 @@ def send_password_reset(request, user):
     minutes = settings.PASSWORD_RESET_TIMEOUT // 60
     text = (
         f"Hi {name},\n\n"
-        f"Someone asked to reset the password for your Spoon Bank account (username: {user.username}).\n\n"
+        f"Did you ask to reset the password for your Spoon Bank account (username: {user.username})?\n\n"
         f"Choose a new password here:\n{link}\n\n"
         f"The link works for {minutes} minutes and only once.\n"
         "If you didn’t ask for this, you can ignore this email. Your password won’t change.\n\n"
@@ -29,7 +29,7 @@ def send_password_reset(request, user):
     html = f"""<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;color:#24124F">
   <h2 style="margin:0 0 12px">Reset your Spoon Bank password</h2>
   <p>Hi {escape(name)},</p>
-  <p>Someone asked to reset the password for your Spoon Bank account (username: <b>{escape(user.username)}</b>).</p>
+  <p>Did you ask to reset the password for your Spoon Bank account (username: <b>{escape(user.username)}</b>)?</p>
   <p style="margin:24px 0"><a href="{escape(link)}" style="background:#5B30C9;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:bold">Choose a new password</a></p>
   <p style="font-size:14px;color:#5A4A8C">The link works for {minutes} minutes and only once. If you didn’t ask for this, you can ignore this email. Your password won’t change.</p>
   <p style="font-size:12px;color:#7D70A8;word-break:break-all">If the button doesn’t work, copy this link: {escape(link)}</p>
