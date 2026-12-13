@@ -599,7 +599,7 @@ function renderWeek(){
     else money = d.save ? h('span',{class:'save'}, 'Save ' + npr(d.save)) : h('span',{class:'save', style:'opacity:.75'}, 'No saving needed');
     const next = { work:'light', light:'rest', rest:'work' }[d.type];
     grid.append(h('article',{class:'day ' + d.type + (d.date === t ? ' istoday' : '')},
-      h('div',{class:'dayhead'}, h('span',null, WD[dd.getDay()] + ' ' + dd.getDate()), d.date === t ? h('span',{class:'tp today'}, 'Today') : null),
+      h('div',{class:'dayhead'}, h('h3',{class:'dayname'}, WD[dd.getDay()] + ' ' + dd.getDate()), d.date === t ? h('span',{class:'tp today'}, 'Today') : null),
       h('span',{class:'tp ' + d.type}, T.pill),
       h('b',null, T.title), money,
       h('span',null, T.note),
@@ -609,7 +609,7 @@ function renderWeek(){
         h('button',{class:'linkbtn', 'data-fid':'chg-' + d.date, onclick:()=>setOverride(d.date, next), 'aria-label':'Change ' + WD_LONG[dd.getDay()] + ' to ' + TYPE[next].pill}, 'Change to ' + TYPE[next].pill.toLowerCase()),
         d.overridden ? h('button',{class:'linkbtn', 'data-fid':'back-' + d.date, onclick:()=>setOverride(d.date, null)}, 'Back to suggestion') : null)));
   });
-  return [head, sampleBanner(), bar, legend, buffer, grid];
+  return [head, sampleBanner(), bar, legend, buffer, h('h2',{class:'sr'}, 'Day by day plan'), grid];
 }
 
 function render(){ const fid = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fid : null;
@@ -617,13 +617,15 @@ function render(){ const fid = document.activeElement && document.activeElement.
   document.querySelector('.tabs').hidden = gate;
   $('#openSettings').hidden = gate;
   updateWho();
-  if (gate){ $('#sync').textContent = 'Not signed in'; $('#main').replaceChildren(...renderAuth()); return; }
+  if (gate){ $('#sync').textContent = 'Not signed in'; document.title = 'Sign in – Spoon Bank'; $('#main').replaceChildren(...renderAuth()); return; }
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
   const main = $('#main');
   const kids = view === 'forecast' ? renderForecast() : view === 'week' ? renderWeek() : renderCheckin();
+  document.title = ({checkin:'Check-in', forecast:'3-day forecast', week:'Week & buffer'})[view] + ' – Spoon Bank';
   main.replaceChildren(...kids.filter(Boolean)); if (fid){ const el = document.querySelector('[data-fid="' + fid + '"]'); if (el) el.focus(); }
 }
-function go(v){ view = v; if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v); render(); window.scrollTo(0,0); }
+function focusHeading(){ const t = document.querySelector('main h1'); if (t){ t.setAttribute('tabindex','-1'); t.focus({preventScroll:true}); } }
+function go(v){ view = v; if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v); render(); window.scrollTo(0,0); focusHeading(); }
 
 /* ---------- actions ---------- */
 function syncDraftFromToday(){ const c = state.checkins[todayKey()]; if (c){ draft.energy = c.energy; draft.pain = c.pain; draft.focus = c.focus; } }

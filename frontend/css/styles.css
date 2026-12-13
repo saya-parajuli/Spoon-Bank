@@ -36,7 +36,7 @@ button{cursor:pointer}
 .hand{font-family:"Caveat","Comic Sans MS",cursive;font-weight:600;color:var(--brand);font-size:1.45rem;line-height:1}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
-claude-header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px clamp(16px,4vw,40px);border-bottom:1.5px solid var(--line-soft);background:var(--surface)}
+.site-header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px clamp(16px,4vw,40px);border-bottom:1.5px solid var(--line-soft);background:var(--surface)}
 .brand{display:flex;align-items:center;gap:10px;margin-right:auto}
 .brand b{display:block;font-size:1.15rem;font-weight:800;letter-spacing:-.01em}
 .brand small{display:block;color:var(--ink-soft);font-size:.8rem;margin-top:-2px}
@@ -177,3 +177,9 @@ fieldset.q legend b{color:var(--danger)}
 fieldset.q.missing legend{color:var(--danger)}
 .check{display:flex;gap:8px;align-items:flex-start;font-size:.92rem;margin:4px 0 6px}
 .check input{margin-top:4px;width:18px;height:18px}
+
+/* accessibility: skip link, heading reset */
+.skip{position:absolute;left:8px;top:-60px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:700;z-index:10;text-decoration:none}
+.skip:focus{top:8px}
+main:focus{outline:none}
+.dayname{margin:0;font:inherit}

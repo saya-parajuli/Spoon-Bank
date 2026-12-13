@@ -13,7 +13,8 @@
 
 </head>
 <body>
-<claude-header>
+<a class="skip" href="#main">Skip to main content</a>
+<header class="site-header">
   <div class="brand">
     <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="16" fill="var(--sun)" stroke="var(--line)" stroke-width="1.5"/><ellipse cx="17" cy="12" rx="5" ry="6.5" fill="var(--brand)"/><rect x="15.5" y="17" width="3" height="11" rx="1.5" fill="var(--brand)"/></svg>
     <div><b>Spoon Bank</b><small>Money that plans around your energy</small></div>
@@ -26,9 +27,9 @@
   <span class="sync" id="sync" aria-live="polite">Saved on this device</span>
   <button class="iconbtn" id="openFeedback" aria-haspopup="dialog" hidden>💬 Feedback</button>
   <button class="iconbtn" id="openSettings" aria-haspopup="dialog">⚙ Settings</button>
-</claude-header>
+</header>
 
-<main id="main"><p style="color:var(--ink-soft)">Loading…</p></main>
+<main id="main" tabindex="-1"><p style="color:var(--ink-soft)">Loading…</p></main>
 
 <dialog id="settings" aria-labelledby="setTitle">
   <h2 id="setTitle">Settings</h2>
