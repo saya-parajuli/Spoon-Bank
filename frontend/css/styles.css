@@ -183,3 +183,14 @@ fieldset.q.missing legend{color:var(--danger)}
 .skip:focus{top:8px}
 main:focus{outline:none}
 .dayname{margin:0;font:inherit}
+
+/* accessibility step 4: comfortable touch targets (44px for main controls) */
+.tab,.iconbtn,.btn,.seg button{min-height:44px}
+.tab,.chip{display:inline-flex;align-items:center}
+.btn.small,.chip{min-height:40px}
+.linkbtn{min-height:36px;padding:6px 4px;display:inline-flex;align-items:center}
+.day .acts{gap:4px 14px}
+.scale span{min-height:44px}
+.check{min-height:44px;align-items:center}
+.check input{width:22px;height:22px;margin-top:0;flex:none}
+.recent li,.legend{row-gap:6px}
