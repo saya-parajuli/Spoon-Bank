@@ -475,7 +475,7 @@ function emptyState(){
 }
 function segRow(label, field){
   const seg = h('div',{class:'seg', role:'group', 'aria-label':label});
-  LV.forEach((lv,i) => seg.append(h('button',{ 'aria-pressed': String(draft[field] === i+1), onclick:()=>{ draft[field] = i+1; draft.source = 'tap'; render(); } }, LVL_NAME[lv])));
+  LV.forEach((lv,i) => seg.append(h('button',{ 'data-fid': field + '-' + (i+1), 'aria-pressed': String(draft[field] === i+1), onclick:()=>{ draft[field] = i+1; draft.source = 'tap'; render(); } }, LVL_NAME[lv])));
   return h('div',{class:'qrow'}, h('span',null,label), seg);
 }
 function renderCheckin(){
@@ -484,7 +484,7 @@ function renderCheckin(){
   const ta = h('textarea',{id:'feel', 'aria-label':'How you feel today, in your own words', placeholder:'Say or type how you feel, like “Tired today, lots of pain, brain buffering”'});
   ta.value = renderCheckin._text || '';
   ta.addEventListener('input', () => { renderCheckin._text = ta.value; });
-  const voiceBtn = dict ? h('button',{class:'btn' + (listening ? ' listening' : ''), id:'voiceBtn', 'aria-pressed':String(listening), onclick:toggleVoice}, listening ? '■ Stop listening' : '🎙 Voice check-in') : null;
+  const voiceBtn = dict ? h('button',{class:'btn' + (listening ? ' listening' : ''), id:'voiceBtn', 'data-fid':'voice', 'aria-pressed':String(listening), onclick:toggleVoice}, listening ? '■ Stop listening' : '🎙 Voice check-in') : null;
   const chips = ['High energy, no pain, sharp focus','Tired today, lots of pain, brain buffering','Thakai lagyo, mild pain, medium focus'];
   const form = h('div',{class:'card'},
     h('h3',null, name ? 'How many spoons today, ' + name + '?' : 'How many spoons today?'),
@@ -492,11 +492,11 @@ function renderCheckin(){
     h('hr',{class:'divider'}),
     ta,
     partialText ? h('p',{class:'parsenote partial'}, partialText) : null,
-    h('div',{class:'voicerow'}, voiceBtn, h('button',{class:'btn', id:'parseBtn', onclick:()=>parseText(ta.value)}, 'Fill in from my words')),
-    h('div',{class:'chips', 'aria-label':'Quick phrases'}, chips.map(p => h('button',{class:'chip', onclick:()=>{ ta.value = p; renderCheckin._text = p; parseText(p); }}, '“' + p + '”'))),
+    h('div',{class:'voicerow'}, voiceBtn, h('button',{class:'btn', id:'parseBtn', 'data-fid':'parse', onclick:()=>parseText(ta.value)}, 'Fill in from my words')),
+    h('div',{class:'chips', 'aria-label':'Quick phrases'}, chips.map((p,i) => h('button',{class:'chip', 'data-fid':'chip-' + i, onclick:()=>{ ta.value = p; renderCheckin._text = p; parseText(p); }}, '“' + p + '”'))),
     h('p',{class:'parsenote', id:'parseNote', 'aria-live':'polite'}, renderCheckin._note || ''),
     h('div',{class:'row', style:'margin-top:14px'},
-      h('button',{class:'btn primary', onclick:saveCheckin}, c ? 'Update today’s check-in' : 'Save today’s check-in'),
+      h('button',{class:'btn primary', 'data-fid':'save', onclick:saveCheckin}, c ? 'Update today’s check-in' : 'Save today’s check-in'),
       h('span',{style:'color:var(--ink-soft);font-size:.9rem'}, 'This check-in: ' + spoonsOf(draft) + ' of 10 spoons')));
   const tcard = h('div',{class:'card today'}, h('h2',null,'Today'));
   if (c){
@@ -587,9 +587,9 @@ function renderWeek(){
       h('div',{style:'font-size:.9rem;margin-bottom:6px'}, 'Covers ' + hardDays + ' hard day' + (hardDays === 1 ? '' : 's') + ' at ' + npr(st.dailyEarn) + '/day'),
       status),
     h('div',{class:'bufbtns'},
-      todaySave ? h('button',{class:'btn primary small', onclick:()=>changeBuffer(todaySave, 'Added ' + npr(todaySave) + ' to your buffer')}, '+ ' + npr(todaySave) + ' (today’s saving)') : null,
-      h('button',{class:'btn sun small', onclick:()=>changeBuffer(500, 'Added NPR 500 to your buffer')}, '+ NPR 500'),
-      h('button',{class:'btn small', onclick:()=>changeBuffer(-st.dailyEarn, 'Used ' + npr(Math.min(st.buffer, st.dailyEarn)) + ' for a hard day')}, 'Used for a hard day'),
+      todaySave ? h('button',{class:'btn primary small', 'data-fid':'buf-today', onclick:()=>changeBuffer(todaySave, 'Added ' + npr(todaySave) + ' to your buffer')}, '+ ' + npr(todaySave) + ' (today’s saving)') : null,
+      h('button',{class:'btn sun small', 'data-fid':'buf-500', onclick:()=>changeBuffer(500, 'Added NPR 500 to your buffer')}, '+ NPR 500'),
+      h('button',{class:'btn small', 'data-fid':'buf-used', onclick:()=>changeBuffer(-st.dailyEarn, 'Used ' + npr(Math.min(st.buffer, st.dailyEarn)) + ' for a hard day')}, 'Used for a hard day'),
       h('button',{class:'btn small', onclick:()=>openSettings()}, 'Edit goal')));
   const grid = h('div',{class:'days'});
   P.days.forEach(d => {
@@ -606,13 +606,13 @@ function renderWeek(){
       d.actual ? null : h('span',{class:'est'}, d.k >= 3 ? 'Rough estimate' : 'Forecast: ' + d.spoons + '/10'),
       h('details',null, h('summary',null,'Why?'), h('ul',null, d.why.map(r => h('li',null,r)))),
       h('div',{class:'acts'},
-        h('button',{class:'linkbtn', onclick:()=>setOverride(d.date, next), 'aria-label':'Change ' + WD_LONG[dd.getDay()] + ' to ' + TYPE[next].pill}, 'Change to ' + TYPE[next].pill.toLowerCase()),
-        d.overridden ? h('button',{class:'linkbtn', onclick:()=>setOverride(d.date, null)}, 'Back to suggestion') : null)));
+        h('button',{class:'linkbtn', 'data-fid':'chg-' + d.date, onclick:()=>setOverride(d.date, next), 'aria-label':'Change ' + WD_LONG[dd.getDay()] + ' to ' + TYPE[next].pill}, 'Change to ' + TYPE[next].pill.toLowerCase()),
+        d.overridden ? h('button',{class:'linkbtn', 'data-fid':'back-' + d.date, onclick:()=>setOverride(d.date, null)}, 'Back to suggestion') : null)));
   });
   return [head, sampleBanner(), bar, legend, buffer, grid];
 }
 
-function render(){
+function render(){ const fid = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fid : null;
   const gate = API.on && (!API.user || !!resetParams);
   document.querySelector('.tabs').hidden = gate;
   $('#openSettings').hidden = gate;
@@ -621,7 +621,7 @@ function render(){
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
   const main = $('#main');
   const kids = view === 'forecast' ? renderForecast() : view === 'week' ? renderWeek() : renderCheckin();
-  main.replaceChildren(...kids.filter(Boolean));
+  main.replaceChildren(...kids.filter(Boolean)); if (fid){ const el = document.querySelector('[data-fid="' + fid + '"]'); if (el) el.focus(); }
 }
 function go(v){ view = v; if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v); render(); window.scrollTo(0,0); }
 
