@@ -21,3 +21,35 @@ def maya_checkins(today, days=28, seed=7):
         e, p, f, _ = rng.choice([c for c in combos if abs(c[3] - target) == best_gap])
         out.append({"date": d, "energy": e, "pain": p, "focus": f, "source": "voice" if rng.random() < 0.4 else "tap"})
     return out
+
+
+def remove_sample_checkins(user):
+    """Remove Maya's sample check-ins from an account and undo the sample settings.
+
+    The old "Load Maya's sample weeks" button saved about 26 check-ins in one go, so they share
+    (almost) the same creation time. A real person checks in once a day, so any group of 10 or
+    more check-ins created within the same few seconds is the sample. Real check-ins are kept.
+    Returns how many check-ins were removed.
+    """
+    from collections import defaultdict
+
+    from ml import config as C
+
+    from .models import CheckIn, get_profile
+
+    batches = defaultdict(list)
+    for c in CheckIn.objects.filter(user=user).only("id", "created_at"):
+        batches[int(c.created_at.timestamp() // 5)].append(c.id)
+    sample_ids = [i for ids in batches.values() if len(ids) >= 10 for i in ids]
+    removed = CheckIn.objects.filter(id__in=sample_ids).delete()[0] if sample_ids else 0
+
+    profile = get_profile(user)
+    if profile.is_sample or removed:
+        if profile.name == "Maya":
+            profile.name = user.first_name or ""
+        if profile.buffer == 1500:
+            profile.buffer = 0
+        profile.daily_earn, profile.bills_goal = C.DEFAULT_DAILY_EARN, C.DEFAULT_BILLS_GOAL
+        profile.overrides, profile.is_sample = {}, False
+        profile.save()
+    return removed

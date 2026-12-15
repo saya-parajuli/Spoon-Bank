@@ -8,7 +8,7 @@
 <meta name="claude:search" content="Spoon Bank is a working budgeting and energy-planning app based on spoon theory. You check in each day with your energy, pain and focus by tapping or speaking, see a three-day energy forecast with confidence levels, and get a week plan that balances work, planned rest and a hard-day savings buffer. Lavender and purple interface with spoon icons, like a pacing planner or energy diary combined with a savings tracker.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=Caveat:wght@600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/styles.css">
 
 </head>
@@ -20,13 +20,16 @@
     <div><b>Spoon Bank</b><small>Money that plans around your energy</small></div>
   </div>
   <nav class="tabs" aria-label="Sections">
-    <button class="tab" data-view="checkin">1 · Check-in</button>
-    <button class="tab" data-view="forecast">2 · 3-day forecast</button>
-    <button class="tab" data-view="week">3 · Week &amp; buffer</button>
+    <button class="tab" data-view="checkin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="7" rx="4.5" ry="5"/><path d="M12 12v9"/></svg><span>Check-in</span></button>
+    <button class="tab" data-view="forecast"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M9 2.5v1.2M3.5 8H2.3M5 4l.9.9M13 4l-.9.9"/><path d="M9 20h9a4 4 0 0 0 0-8 5.5 5.5 0 0 0-10.2 1.6A3.2 3.2 0 0 0 9 20z"/></svg><span>Forecast</span></button>
+    <button class="tab" data-view="week"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><path d="M7.5 14h3M13.5 14h3M7.5 17h3"/></svg><span>Week plan</span></button>
   </nav>
   <span class="sync" id="sync" aria-live="polite">Saved on this device</span>
-  <button class="iconbtn" id="openFeedback" aria-haspopup="dialog" hidden>💬 Feedback</button>
-  <button class="iconbtn" id="openSettings" aria-haspopup="dialog">⚙ Settings</button>
+  <div class="headactions">
+    <button class="iconbtn" id="openGuide" aria-label="How Spoon Bank works"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 1 1 3.9 2.6c-.8.4-1.2 1-1.2 1.8v.6"/><circle cx="12" cy="17.3" r=".6" fill="currentColor"/></svg><span class="lbl-text">Guide</span></button>
+    <button class="iconbtn" id="openFeedback" aria-haspopup="dialog" aria-label="Feedback" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="lbl-text">Feedback</span></button>
+    <button class="iconbtn" id="openSettings" aria-haspopup="dialog" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.6M12 18.9v2.6M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2.5 12h2.6M18.9 12h2.6M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg><span class="lbl-text">Settings</span></button>
+  </div>
 </header>
 
 <main id="main" tabindex="-1"><p style="color:var(--ink-soft)">Loading…</p></main>
@@ -41,9 +44,9 @@
   <div class="field"><label for="sBuf">Hard-day buffer saved so far (NPR)</label><input id="sBuf" type="number" min="0" step="100"></div>
   <div class="row"><button class="btn primary" id="saveSettings">Save settings</button><button class="btn" id="closeSettings">Close</button></div>
   <hr class="divider">
-  <h3 style="margin:0 0 6px">Demo data</h3>
-  <p style="margin:0 0 10px;color:var(--ink-soft);font-size:.92rem">Load four weeks of sample check-ins for Maya, a freelancer whose energy crashes after strong days. This replaces your current data.</p>
-  <div class="row"><button class="btn sun" id="loadSample">Load Maya’s sample weeks</button><button class="btn danger" id="askClear">Clear all data</button></div>
+  <h3 style="margin:0 0 6px">Demo</h3>
+  <p style="margin:0 0 10px;color:var(--ink-soft);font-size:.92rem">Preview Spoon Bank with four weeks of check-ins from Maya, a freelancer whose energy crashes after strong days. Your own check-ins and settings stay exactly as they are, and nothing in the demo is saved.</p>
+  <div class="row"><button class="btn sun" id="loadSample">Preview Maya’s demo</button><button class="btn danger" id="askClear">Clear all data</button></div>
   <div class="confirmbox" id="confirmClear" hidden>
     <p style="margin:0 0 8px">This deletes every check-in and setting.</p>
     <div class="row"><button class="btn danger" id="doClear">Delete everything</button><button class="btn" id="keepData">Keep my data</button></div>

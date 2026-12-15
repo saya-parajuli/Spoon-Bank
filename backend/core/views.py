@@ -3,8 +3,12 @@ from datetime import date, timedelta
 
 from django.db import transaction
 from django.utils import timezone
-from rest_framework.decorators import api_view
+from types import SimpleNamespace
+
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import SimpleRateThrottle
 
 from ml import config as C
 from ml.forecaster import forecast, model_info
@@ -136,19 +140,50 @@ def checkin_detail(request, day):
     return Response(checkin_json(c))
 
 
-@api_view(["POST"])
-def load_sample(request):
-    """Replace this account's data with four weeks of Maya's sample check-ins."""
+class DemoThrottle(SimpleRateThrottle):
+    scope = "demo"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+
+@api_view(["GET", "POST"])
+@permission_classes([AllowAny])
+@throttle_classes([DemoThrottle])
+def demo_view(request):
+    """Maya's demo, built fresh in memory. Nothing is read from or saved to any account.
+
+    POST may include today's check-in {"checkin": {energy, pain, focus}}, re-planned days
+    {"overrides": {...}} and {"buffer": n}, so the demo can be tried live.
+    """
     today = _today(request)
-    with transaction.atomic():
-        CheckIn.objects.filter(user=request.user).delete()
-        CheckIn.objects.bulk_create([CheckIn(user=request.user, **c) for c in maya_checkins(today)])
-        p = get_profile(request.user)
-        p.name, p.daily_earn, p.bills_goal, p.buffer = "Maya", 2000, 12000, 1500
-        p.overrides, p.is_sample = {}, True
-        p.save()
-    qs = CheckIn.objects.filter(user=request.user)
-    return Response({"checkins": [checkin_json(c) for c in qs], "settings": settings_json(p)})
+    rows = maya_checkins(today)
+    d = request.data if request.method == "POST" and isinstance(request.data, dict) else {}
+    c = d.get("checkin")
+    if isinstance(c, dict):
+        try:
+            levels = {k: int(c.get(k)) for k in ("energy", "pain", "focus")}
+            if all(v in (1, 2, 3) for v in levels.values()):
+                rows.append({"date": today, **levels, "source": "voice" if c.get("source") == "voice" else "tap"})
+        except (TypeError, ValueError):
+            pass
+    try:
+        buffer = max(0, min(100_000_000, int(float(d.get("buffer", 1500)))))
+    except (TypeError, ValueError):
+        buffer = 1500
+    ov = d.get("overrides") if isinstance(d.get("overrides"), dict) else {}
+    overrides = {k: v for k, v in ov.items() if _parse_day(k) and k >= today.isoformat() and v in TYPES}
+
+    history = {r["date"]: C.spoons_of(r["energy"], r["pain"], r["focus"]) for r in rows}
+    profile = SimpleNamespace(daily_earn=2000, bills_goal=12000, buffer=buffer, overrides=overrides)
+    fc3 = forecast(history, today, 3)
+    fc7 = forecast(history, today, C.HORIZON)
+    checkins = [{"date": r["date"].isoformat(), "energy": r["energy"], "pain": r["pain"], "focus": r["focus"],
+                 "source": r["source"], "spoons": history[r["date"]], "at": 0} for r in rows]
+    settings = {"name": "Maya", "email": "", "dailyEarn": 2000, "billsGoal": 12000, "buffer": buffer,
+                "overrides": overrides, "sample": True, "feedbackGiven": 0, "updatedAt": 0}
+    return Response({"checkins": checkins, "settings": settings, "forecast": fc3,
+                     "plan": plan(fc7["days"], profile)})
 
 
 @api_view(["GET"])

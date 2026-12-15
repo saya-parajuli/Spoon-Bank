@@ -118,9 +118,13 @@ class PasswordResetTests(ApiTestCase):
 
 
 class ForecastTests(ApiTestCase):
-    def test_sample_forecast_and_plan(self):
+    def test_forecast_and_plan_for_own_data(self):
+        from core.models import CheckIn
+        from core.sample import maya_checkins
         self.register("maya")
-        self.assertEqual(self.post("/api/sample/").status_code, 200)
+        from django.contrib.auth.models import User
+        u = User.objects.get(username="maya")
+        CheckIn.objects.bulk_create([CheckIn(user=u, **c) for c in maya_checkins(timezone.localdate())])
         fc = self.client.get("/api/forecast/?days=3").json()
         self.assertEqual(len(fc["days"]), 3)
         for d in fc["days"]:
@@ -199,3 +203,56 @@ class BrevoBackendTests(TestCase):
                 self.assertEqual(payload["sender"], {"email": "team@example.com", "name": "Spoon Bank"})
                 self.assertEqual(payload["htmlContent"], "<b>html</b>")
                 self.assertEqual(post.call_args.kwargs["headers"]["api-key"], "test-key")
+
+
+class DemoTests(ApiTestCase):
+    def test_demo_works_without_an_account_and_saves_nothing(self):
+        from core.models import CheckIn
+        r = self.client.get("/api/demo/")
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertGreater(len(data["checkins"]), 20)
+        self.assertEqual(len(data["plan"]["days"]), 7)
+        self.assertEqual(CheckIn.objects.count(), 0)
+
+    def test_demo_never_changes_a_signed_in_users_data(self):
+        from core.models import CheckIn
+        self.register("tester")
+        today = timezone.localdate().isoformat()
+        self.put(f"/api/checkins/{today}/", {"energy": 3, "pain": 1, "focus": 3})
+        r = self.post("/api/demo/", {"checkin": {"energy": 1, "pain": 3, "focus": 1}, "buffer": 500})
+        self.assertEqual(r.status_code, 200)
+        demo_today = [c for c in r.json()["checkins"] if c["date"] == today][0]
+        self.assertEqual(demo_today["energy"], 1)          # the demo shows the demo check-in…
+        mine = self.client.get("/api/checkins/").json()["checkins"]
+        self.assertEqual([(c["date"], c["energy"]) for c in mine], [(today, 3)])  # …the account is untouched
+        self.assertEqual(CheckIn.objects.count(), 1)
+        self.assertEqual(self.client.get("/api/settings/").json()["name"], "")
+
+    def test_old_replace_endpoint_is_gone(self):
+        self.register("tester2")
+        self.assertEqual(self.post("/api/sample/").status_code, 404)
+
+
+class SampleCleanupTests(ApiTestCase):
+    def test_removes_sample_batch_and_keeps_real_checkins(self):
+        from datetime import timedelta as td
+        from django.contrib.auth.models import User
+        from core.models import CheckIn, get_profile
+        from core.sample import maya_checkins, remove_sample_checkins
+        self.register("affected", name="Asha")
+        u = User.objects.get(username="affected")
+        today = timezone.localdate()
+        # what the old button did: a month of Maya saved in one go…
+        CheckIn.objects.bulk_create([CheckIn(user=u, **c) for c in maya_checkins(today)])
+        p = get_profile(u)
+        p.name, p.buffer, p.is_sample = "Maya", 1500, True
+        p.save()
+        # …then the person's real check-in today, made later
+        real = CheckIn.objects.create(user=u, date=today, energy=2, pain=2, focus=2)
+        CheckIn.objects.filter(pk=real.pk).update(created_at=timezone.now() + td(minutes=5))
+        removed = remove_sample_checkins(u)
+        self.assertGreater(removed, 20)
+        self.assertEqual(list(CheckIn.objects.filter(user=u).values_list("date", flat=True)), [today])
+        p.refresh_from_db()
+        self.assertEqual((p.name, p.buffer, p.is_sample), ("Asha", 0, False))

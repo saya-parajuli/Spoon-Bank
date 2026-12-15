@@ -74,7 +74,7 @@ function loadLocal(){
     state = { checkins: cs, settings: cleanSettings(o && o.settings) };
   }catch(e){ /* start fresh */ }
 }
-function saveLocal(){ try{ localStorage.setItem(LKEY, JSON.stringify(state)); }catch(e){} }
+function saveLocal(){ if (DEMO) return; try{ localStorage.setItem(LKEY, JSON.stringify(state)); }catch(e){} }
 function pruneOverrides(){
   const t = todayKey(); const ov = state.settings.overrides;
   for (const k in ov) if (k < t) delete ov[k];
@@ -123,13 +123,14 @@ async function connectCloud(){
   }catch(e){ setSync(cloud ? 'error' : 'device'); }
 }
 function cloudSetCheckin(c){
-  if (!cloud) return;
+  if (!cloud || DEMO) return;
   setSync('syncing');
   cloud.col.doc(c.date).set({...c}).then(()=>setSync('synced'), ()=>setSync('error'));
 }
 let settingsTimer = null;
 function saveSettings(){
   state.settings.updatedAt = Date.now();
+  if (DEMO) return; // demo changes stay on screen only
   if (API.on && API.user) return apiPutSettings();
   saveLocal();
   if (!cloud) return;
@@ -182,7 +183,8 @@ async function apiPutSettings(){
 }
 // Recompute the forecast and plan: from the server's ML model when signed in, on this device otherwise.
 async function refresh(){
-  if (API.on && API.user){
+  if (DEMO && API.on){ await refreshDemo(); render(); return; }
+  if (API.on && API.user && !DEMO){
     try{
       const [f, p] = await Promise.all([api('/api/forecast/?days=3&' + tq()), api('/api/plan/?' + tq())]);
       derived = { forecast: f.days, plan: p.plan,
@@ -191,7 +193,7 @@ async function refresh(){
     }catch(e){
       if (e.status === 401 || e.status === 403){ API.user = null; } else { setSync('error'); toast(e.message); }
     }
-  } else if (!API.on){
+  } else if (!API.on || DEMO){
     const M = model();
     derived = { forecast: predict(3), plan: plan(), info: M ? { n: M.n, crashCount: M.crashCount, method: 'local' } : null };
   }
@@ -227,7 +229,8 @@ function renderAuth(){
   }[mode];
   const links = {
     signin: [h('button',{class:'linkbtn', type:'button', onclick:() => switchTo('forgot')}, 'Forgot password?'),
-             h('button',{class:'linkbtn', type:'button', onclick:() => switchTo('signup')}, 'New here? Create an account')],
+             h('button',{class:'linkbtn', type:'button', onclick:() => switchTo('signup')}, 'New here? Create an account'),
+             h('button',{class:'linkbtn', type:'button', onclick: () => enterDemo()}, 'Just looking? Try Maya’s demo')],
     signup: [h('button',{class:'linkbtn', type:'button', onclick:() => switchTo('signin')}, 'Have an account? Sign in')],
     forgot: [h('button',{class:'linkbtn', type:'button', onclick:() => switchTo('signin')}, 'Back to sign in')],
     reset:  [h('button',{class:'linkbtn', type:'button', onclick:() => { resetParams = null; history.replaceState(null, '', location.pathname); switchTo('signin'); }}, 'Cancel')]
@@ -258,7 +261,8 @@ function renderAuth(){
       API.user = me.user; applyServerConfig(me.config);
       renderAuth._err = ''; renderAuth._msg = ''; renderAuth._mode = 'signin';
       await loadAccountData(); syncDraftFromToday();
-      toast(mode === 'signup' ? 'Account created' : mode === 'reset' ? 'Password changed. You’re signed in.' : 'Welcome back');
+      if (mode === 'signup'){ await refresh(); startTour(); return; }
+      toast(mode === 'reset' ? 'Password changed. You’re signed in.' : 'Welcome back');
       await refresh();
     }catch(ex){
       err.textContent = ex.message; submit.disabled = false; submit.textContent = TEXT[2];
@@ -268,10 +272,10 @@ function renderAuth(){
     h('p',{style:'margin:0 0 16px;color:var(--ink-soft)'}, TEXT[1]),
     msg, ...fields, err,
     h('div',{class:'row', style:'margin-top:8px;gap:14px'}, submit, ...links));
-  return [h('div',{class:'headrow'}, h('div',null, h('span',{class:'hand'}, 'Money that plans around your energy'), h('h1',null,'Welcome to Spoon Bank'))), form];
+  return [h('div',{class:'headrow'}, h('div',null, h('h1',null,'Welcome to Spoon Bank'), h('p',{class:'lede'}, 'Plan your work and money around your energy, one ten-second check-in a day.'))), form];
 }
 async function signOut(){
-  closeSettings();
+  closeSettings(); DEMO = null;
   try{ await api('/api/auth/logout/', { method:'POST' }); }catch(e){}
   API.user = null; state = { checkins:{}, settings: defaultSettings() }; derived = { forecast:null, plan:null, info:null };
   renderCheckin._text = ''; renderCheckin._note = ''; renderAuth._mode = 'signin'; renderAuth._err = '';
@@ -447,36 +451,63 @@ const draft = { energy:2, pain:1, focus:2, source:'tap' };
 let dict = null, sample = null, listening = false, partialText = '';
 
 function emailBanner(){
-  if (!(API.on && API.user) || state.settings.email) return null;
+  if (DEMO || !(API.on && API.user) || state.settings.email) return null;
   return h('div',{class:'banner'},
     h('span',{class:'grow'}, 'Add your email so you can reset your password if you ever forget it.'),
     h('button',{class:'btn small', onclick:()=>{ openSettings(); setTimeout(() => $('#sEmail').focus(), 50); }}, 'Add email'));
 }
 function feedbackBanner(){
-  if (!(API.on && API.user) || state.settings.feedbackGiven) return null;
+  if (DEMO || !(API.on && API.user) || state.settings.feedbackGiven) return null;
   if (Object.keys(state.checkins).length < 3) return null;
   return h('div',{class:'banner'},
     h('span',{class:'grow'}, 'You’ve been using Spoon Bank for a few days. Would you tell us what you think? It takes about a minute.'),
     h('button',{class:'btn small sun', onclick: openFeedback}, '💬 Give feedback'));
 }
 function sampleBanner(){
-  if (!state.settings.sample) return null;
-  return h('div',{class:'banner'},
-    h('span',{class:'grow'}, 'You’re looking at Maya’s sample weeks, so the forecast has history to learn from. Clear them in Settings to start fresh.'),
-    h('button',{class:'btn small', onclick:()=>openSettings()}, 'Open settings'));
+  if (!DEMO) return null;
+  return h('div',{class:'banner demo'},
+    h('span',{class:'grow'}, h('b',null,'Demo: '), 'you’re looking at Maya, a freelancer whose energy crashes after strong days. Try a check-in or change a day. Nothing here is saved, and ' + (API.user ? 'your own data isn’t touched.' : 'no account is needed.')),
+    h('button',{class:'btn small primary', onclick: () => exitDemo()}, 'Exit demo'));
 }
 function emptyState(){
   return h('div',{class:'card empty'},
     h('div',{class:'hand'}, 'No check-ins yet'),
-    h('p',null,'The forecast learns from your daily check-ins. Check in today, or load Maya’s sample weeks to see how it works with a few weeks of history.'),
+    h('p',null,'The forecast learns from your daily check-ins. Check in today, or preview Maya’s demo to see how it works with a few weeks of history. Your own data isn’t touched.'),
     h('div',{class:'row', style:'justify-content:center'},
       h('button',{class:'btn primary', onclick:()=>go('checkin')}, 'Check in now'),
-      h('button',{class:'btn sun', onclick:loadSample}, 'Load Maya’s sample weeks')));
+      h('button',{class:'btn sun', onclick:() => enterDemo()}, 'Preview Maya’s demo')));
 }
-function segRow(label, field){
-  const seg = h('div',{class:'seg', role:'group', 'aria-label':label});
-  LV.forEach((lv,i) => seg.append(h('button',{ 'data-fid': field + '-' + (i+1), 'aria-pressed': String(draft[field] === i+1), onclick:()=>{ draft[field] = i+1; draft.source = 'tap'; render(); } }, LVL_NAME[lv])));
-  return h('div',{class:'qrow'}, h('span',null,label), seg);
+/* Check-in tiles: an icon, the level, and a few plain words, so each choice is clear at a glance. */
+const SV = (body) => '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
+const BATTERY = (bars, bolt) => SV('<rect x="4" y="10" width="21" height="13" rx="3"/><path d="M27.5 14.5v4"/>' +
+  [0,1,2].slice(0, bars).map(i => '<rect x="' + (7 + i*5.6) + '" y="13" width="4" height="7" rx="1" fill="currentColor" stroke="none"/>').join('') +
+  (bolt ? '<path d="M15.5 4.5l-2.5 4h3l-2 3.5" stroke-width="1.8"/>' : ''));
+const FACE = (mouth, brows) => SV('<circle cx="16" cy="16" r="11.5"/><circle cx="12" cy="13.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="20" cy="13.5" r="1.3" fill="currentColor" stroke="none"/>' + mouth + (brows || ''));
+const LEVEL_UI = {
+  energy: { label:'Energy', sub:'How much fuel do you have?', levels:[
+    { icon: BATTERY(1), hint:'Running on empty' },
+    { icon: BATTERY(2), hint:'Getting by' },
+    { icon: BATTERY(3, true), hint:'Full of energy' } ] },
+  pain: { label:'Pain', sub:'How much does it hurt?', levels:[
+    { icon: FACE('<path d="M11.5 19.5q4.5 4 9 0"/>'), hint:'Little or none' },
+    { icon: FACE('<path d="M12 20.5h8"/>'), hint:'Noticeable' },
+    { icon: FACE('<path d="M11 21.5l2-1.6 2 1.6 2-1.6 2 1.6 2-1.6"/>', '<path d="M9.5 10l4 1.6M22.5 10l-4 1.6"/>'), hint:'Strong' } ] },
+  focus: { label:'Focus', sub:'How clear is your head?', levels:[
+    { icon: SV('<path d="M8 21h15a5 5 0 0 0 .6-9.96A7 7 0 0 0 10.2 13 4 4 0 0 0 8 21z"/><path d="M7 25.5h17" stroke-dasharray="2 3"/>'), hint:'Foggy' },
+    { icon: SV('<circle cx="16" cy="16" r="10.5"/><circle cx="16" cy="16" r="3" fill="currentColor" stroke="none"/>'), hint:'Okay' },
+    { icon: SV('<circle cx="16" cy="16" r="11"/><circle cx="16" cy="16" r="6.5"/><circle cx="16" cy="16" r="2.2" fill="currentColor" stroke="none"/><path d="M16 2v4M16 26v4M2 16h4M26 16h4"/>'), hint:'Sharp' } ] }
+};
+function segRow(field){
+  const ui = LEVEL_UI[field];
+  const id = 'q-' + field;
+  const seg = h('div',{class:'seg', role:'group', 'aria-labelledby': id});
+  LV.forEach((lv,i) => {
+    const L = ui.levels[i];
+    seg.append(h('button',{ type:'button', 'data-fid': field + '-' + (i+1), 'aria-pressed': String(draft[field] === i+1), 'aria-label': ui.label + ': ' + LVL_NAME[lv] + ', ' + L.hint,
+      onclick:()=>{ draft[field] = i+1; draft.source = 'tap'; render(); } },
+      h('span',{html: L.icon}), h('span',{class:'lv'}, LVL_NAME[lv]), h('span',{class:'hint'}, L.hint)));
+  });
+  return h('div',{class:'qrow'}, h('div',{class:'qlabel', id}, ui.label, h('small',null, ui.sub)), seg);
 }
 function renderCheckin(){
   const t = todayKey(); const c = state.checkins[t];
@@ -484,20 +515,22 @@ function renderCheckin(){
   const ta = h('textarea',{id:'feel', 'aria-label':'How you feel today, in your own words', placeholder:'Say or type how you feel, like “Tired today, lots of pain, brain buffering”'});
   ta.value = renderCheckin._text || '';
   ta.addEventListener('input', () => { renderCheckin._text = ta.value; });
+  ta.removeAttribute('aria-label');
   const voiceBtn = dict ? h('button',{class:'btn' + (listening ? ' listening' : ''), id:'voiceBtn', 'data-fid':'voice', 'aria-pressed':String(listening), onclick:toggleVoice}, listening ? '■ Stop listening' : '🎙 Voice check-in') : null;
   const chips = ['High energy, no pain, sharp focus','Tired today, lots of pain, brain buffering','Thakai lagyo, mild pain, medium focus'];
   const form = h('div',{class:'card'},
-    h('h3',null, name ? 'How many spoons today, ' + name + '?' : 'How many spoons today?'),
-    segRow('Energy','energy'), segRow('Pain','pain'), segRow('Focus','focus'),
+    h('div',{id:'levels'}, segRow('energy'), segRow('pain'), segRow('focus')),
     h('hr',{class:'divider'}),
+    h('div',{class:'saywrap', id:'saywrap'},
+    h('label',{for:'feel'}, 'Or say it in your own words'),
     ta,
     partialText ? h('p',{class:'parsenote partial'}, partialText) : null,
     h('div',{class:'voicerow'}, voiceBtn, h('button',{class:'btn', id:'parseBtn', 'data-fid':'parse', onclick:()=>parseText(ta.value)}, 'Fill in from my words')),
     h('div',{class:'chips', 'aria-label':'Quick phrases'}, chips.map((p,i) => h('button',{class:'chip', 'data-fid':'chip-' + i, onclick:()=>{ ta.value = p; renderCheckin._text = p; parseText(p); }}, '“' + p + '”'))),
-    h('p',{class:'parsenote', id:'parseNote', 'aria-live':'polite'}, renderCheckin._note || ''),
-    h('div',{class:'row', style:'margin-top:14px'},
-      h('button',{class:'btn primary', 'data-fid':'save', onclick:saveCheckin}, c ? 'Update today’s check-in' : 'Save today’s check-in'),
-      h('span',{style:'color:var(--ink-soft);font-size:.9rem'}, 'This check-in: ' + spoonsOf(draft) + ' of 10 spoons')));
+    h('p',{class:'parsenote', id:'parseNote', 'aria-live':'polite'}, renderCheckin._note || '')),
+    h('div',{class:'saverow'},
+      h('button',{class:'btn primary big', id:'saveBtn', 'data-fid':'save', onclick:saveCheckin}, c ? 'Update today’s check-in' : 'Save today’s check-in'),
+      h('span',{class:'meta'}, 'That’s ' + spoonsOf(draft) + ' of 10 spoons')));
   const tcard = h('div',{class:'card today'}, h('h2',null,'Today'));
   if (c){
     const s = spoonsOf(c), lv = levelOfSpoons(s);
@@ -517,7 +550,7 @@ function renderCheckin(){
     recent.append(ol);
   }
   return [
-    h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 1 of 3 · Check-in'), h('h1',null,'How many spoons today?'), h('p',{class:'lede'}, 'Tap, speak or type. About ten seconds, no forms, no guilt.'))),
+    h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 1 of 3'), h('h1',null, name ? 'How are you today, ' + name + '?' : 'How are you today?'), h('p',{class:'lede'}, 'Tap one option in each row, or say it in words. About ten seconds.'))),
     emailBanner(),
     feedbackBanner(),
     sampleBanner(),
@@ -526,7 +559,7 @@ function renderCheckin(){
 }
 function renderForecast(){
   const days = derived.forecast || [];
-  const head = h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 2 of 3 · Forecast'), h('h1',null,'A weather report for your energy'), h('p',{class:'lede'}, 'The next three days, with how sure we are. Less sure means a bigger buffer.')), h('span',{class:'hand'}, 'Embrace uncertainty, prep smarter'));
+  const head = h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 2 of 3'), h('h1',null,'Your energy forecast'), h('p',{class:'lede'}, 'Like a weather report for the next three days. Less sure means a bigger savings buffer.')));
   if (!days.length) return [head, emptyState()];
   const names = ['Today','Tomorrow','Day 3'];
   const grid = h('div',{class:'fgrid'});
@@ -565,7 +598,7 @@ function renderForecast(){
   return [head, sampleBanner(), grid, chartCard, how];
 }
 function renderWeek(){
-  const head = h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 3 of 3 · Planner'), h('h1',null,'Work, buffer and rest, balanced'), h('p',{class:'lede'}, 'Every suggestion comes with a plain-language reason, and you can change any day.')), h('span',{class:'hand'}, 'Realistic, not robotic'));
+  const head = h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 3 of 3'), h('h1',null,'Your week plan'), h('p',{class:'lede'}, 'Work on strong days, rest before a crash, and savings for hard days. Tap “Why?” for the reason, or change any day.')));
   const P = derived.plan;
   if (!P) return [head, emptyState()];
   const st = state.settings;
@@ -612,8 +645,10 @@ function renderWeek(){
   return [head, sampleBanner(), bar, legend, buffer, h('h2',{class:'sr'}, 'Day by day plan'), grid];
 }
 
-function render(){ const fid = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fid : null;
-  const gate = API.on && (!API.user || !!resetParams);
+function render(){
+  // remember which control had keyboard focus, so it keeps focus after the screen updates
+  const fid = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fid : null;
+  const gate = API.on && !DEMO && (!API.user || !!resetParams);
   document.querySelector('.tabs').hidden = gate;
   $('#openSettings').hidden = gate;
   updateWho();
@@ -621,9 +656,11 @@ function render(){ const fid = document.activeElement && document.activeElement.
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
   const main = $('#main');
   const kids = view === 'forecast' ? renderForecast() : view === 'week' ? renderWeek() : renderCheckin();
-  document.title = ({checkin:'Check-in', forecast:'3-day forecast', week:'Week & buffer'})[view] + ' – Spoon Bank';
-  main.replaceChildren(...kids.filter(Boolean)); if (fid){ const el = document.querySelector('[data-fid="' + fid + '"]'); if (el) el.focus(); }
+  document.title = ({checkin:'Check-in', forecast:'Energy forecast', week:'Week plan'})[view] + (DEMO ? ' (demo)' : '') + ' – Spoon Bank';
+  main.replaceChildren(...kids.filter(Boolean));
+  if (fid){ const el = document.querySelector('[data-fid="' + fid + '"]'); if (el) el.focus(); }
 }
+// after switching tabs, move focus to the new page's heading so screen readers announce it
 function focusHeading(){ const t = document.querySelector('main h1'); if (t){ t.setAttribute('tabindex','-1'); t.focus({preventScroll:true}); } }
 function go(v){ view = v; if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v); render(); window.scrollTo(0,0); focusHeading(); }
 
@@ -631,7 +668,9 @@ function go(v){ view = v; if (location.hash !== '#' + v) history.replaceState(nu
 function syncDraftFromToday(){ const c = state.checkins[todayKey()]; if (c){ draft.energy = c.energy; draft.pain = c.pain; draft.focus = c.focus; } }
 async function saveCheckin(){
   let c = { date: todayKey(), energy: draft.energy, pain: draft.pain, focus: draft.focus, source: draft.source, at: Date.now() };
-  if (API.on && API.user){
+  if (DEMO){
+    state.checkins[c.date] = c; DEMO.today = { energy: c.energy, pain: c.pain, focus: c.focus, source: c.source };
+  } else if (API.on && API.user){
     try{ c = cleanCheckin(await api('/api/checkins/' + c.date + '/?' + tq(), { method:'PUT', body: c })) || c; }
     catch(e){ toast(e.message); return; }
     state.checkins[c.date] = c;
@@ -640,7 +679,7 @@ async function saveCheckin(){
     saveLocal(); cloudSetCheckin(c);
   }
   renderCheckin._note = '';
-  toast('Saved today’s check-in: ' + spoonsOf(c) + '/10 spoons');
+  toast((DEMO ? 'Demo check-in: ' : 'Saved today’s check-in: ') + spoonsOf(c) + '/10 spoons');
   await refresh();
 }
 async function changeBuffer(delta, msg){
@@ -776,17 +815,9 @@ function webSpeechAdapter(){
 }
 
 /* ---------- sample data ---------- */
-async function loadSample(){
-  if (API.on && API.user){
-    try{
-      const r = await api('/api/sample/?' + tq(), { method:'POST' });
-      state = { checkins: fromServerCheckins(r.checkins), settings: cleanSettings(r.settings) };
-    }catch(e){ toast(e.message); return; }
-    renderCheckin._note = ''; renderCheckin._text = '';
-    closeSettings(); toast('Loaded four weeks of Maya’s check-ins');
-    view = 'forecast'; history.replaceState(null, '', '#forecast'); await refresh(); window.scrollTo(0,0);
-    return;
-  }
+/* ---------- Maya's demo: a preview that never touches anyone's data ---------- */
+let DEMO = null; // { real: {state, derived, view}, today }
+function mayaLocal(){
   let seed = 7;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const combos = [];
@@ -802,14 +833,42 @@ async function loadSample(){
     const c = best[Math.floor(rnd() * best.length)];
     cs[k] = { date:k, energy:c.e, pain:c.p, focus:c.f, source: rnd() < 0.4 ? 'voice' : 'tap', at: parseKey(k).getTime() + 9*3600000 };
   }
-  state = { checkins: cs, settings: { ...defaultSettings(), name:'Maya', dailyEarn:2000, billsGoal:12000, buffer:1500, sample:true, updatedAt: Date.now() } };
-  saveLocal(); cloudReplaceAll();
-  renderCheckin._note = ''; renderCheckin._text = '';
+  return cs;
+}
+async function refreshDemo(){
+  const body = { checkin: DEMO.today, buffer: state.settings.buffer, overrides: state.settings.overrides };
+  try{
+    const r = await api('/api/demo/?' + tq(), { method:'POST', body });
+    state = { checkins: fromServerCheckins(r.checkins), settings: cleanSettings(r.settings) };
+    derived = { forecast: r.forecast.days, plan: r.plan,
+      info: { n: r.forecast.n, crashCount: r.forecast.crashCount || 0, method: r.forecast.method, metrics: r.forecast.metrics, planMethod: r.plan && r.plan.method } };
+  }catch(e){ toast(e.message); }
+}
+async function enterDemo(quiet){
+  if (DEMO) return;
   closeSettings();
-  toast('Loaded four weeks of Maya’s check-ins');
-  view = 'forecast'; history.replaceState(null, '', '#forecast'); await refresh(); window.scrollTo(0,0);
+  DEMO = { real: { state, derived, view }, today: null };
+  if (API.on){
+    state = { checkins:{}, settings: { ...defaultSettings(), name:'Maya', dailyEarn:2000, billsGoal:12000, buffer:1500, sample:true } };
+  } else {
+    state = { checkins: mayaLocal(), settings: { ...defaultSettings(), name:'Maya', dailyEarn:2000, billsGoal:12000, buffer:1500, sample:true } };
+  }
+  renderCheckin._note = ''; renderCheckin._text = '';
+  view = 'forecast'; history.replaceState(null, '', '#forecast');
+  await refresh(); window.scrollTo(0,0);
+  if (quiet !== true) toast('Showing Maya’s demo. Your own data isn’t touched.');
+}
+async function exitDemo(quiet){
+  if (!DEMO) return;
+  const r = DEMO.real; DEMO = null;
+  state = r.state; derived = r.derived; view = r.view === 'forecast' || r.view === 'week' ? r.view : 'checkin';
+  renderCheckin._note = ''; renderCheckin._text = '';
+  syncDraftFromToday(); history.replaceState(null, '', '#' + view);
+  await refresh(); window.scrollTo(0,0);
+  if (quiet !== true) toast(API.on && !API.user ? 'Left the demo' : 'Back to your own data');
 }
 async function clearAll(){
+  if (DEMO){ toast('Exit the demo first. The demo doesn’t change your data.'); return; }
   if (API.on && API.user){
     try{ const r = await api('/api/checkins/', { method:'DELETE' }); state = { checkins:{}, settings: cleanSettings(r.settings) }; }
     catch(e){ toast(e.message); return; }
@@ -821,6 +880,137 @@ async function clearAll(){
   draft.energy = 2; draft.pain = 1; draft.focus = 2;
   closeSettings(); toast('All data cleared'); view = 'checkin'; history.replaceState(null, '', '#checkin'); await refresh();
 }
+
+/* ---------- guided tour: spotlight + arrow + short text, across all three tabs ---------- */
+const GETS_ICON = {
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M8 12.5l2.8 2.8L16.5 9"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>',
+  cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>',
+  coin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M14.8 9a3 3 0 0 0-2.8-1.5c-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2a3.2 3.2 0 0 1-3-1.6M12 5.5v2M12 16.5v2"/></svg>'
+};
+const TOUR = [
+  { center:true, title:'Welcome to Spoon Bank', text:'Spoon Bank plans your work and money around your energy. This one-minute guide uses Maya’s example data, so there’s something to see. Nothing is saved.' },
+  { view:'checkin', target:'#levels', title:'1. Check in each day', text:'Tap how your energy, pain and focus feel today. One tap per row, about ten seconds.' },
+  { view:'checkin', target:'#saywrap', title:'Or just say it', text:'Type or speak a sentence like “tired, mild pain, foggy”, and Spoon Bank fills in the taps for you.' },
+  { view:'checkin', target:'#saveBtn', title:'Save, and you’re done', text:'That’s your check-in for the day. The more days you check in, the better Spoon Bank knows you.' },
+  { view:'forecast', target:'.fgrid', title:'2. Your energy forecast', text:'Like a weather report for the next three days, learned from your own check-ins. It also says how sure it is.' },
+  { view:'forecast', target:'.chartcard', title:'Your past and what’s ahead', text:'Solid bars are past check-ins. Pale bars are the forecast, and the lines show its likely range.' },
+  { view:'week', target:'.days', title:'3. Your week plan', text:'Work on strong days and planned rest before a crash. Tap “Why?” to see the reason, or change any day.' },
+  { view:'week', target:'.buffer', title:'Your hard-day savings', text:'How much to put aside on good days, so a rest day never costs you rent.' },
+  { view:'week', target:'.tabs', title:'Move between the three steps', text:'Check-in, Forecast and Week plan are always here.' },
+  { view:'week', target:'.headactions', title:'Help is always one tap away', text:'Guide replays this tour. Settings holds your earnings and savings goal.' },
+  { center:true, final:true, title:'What Spoon Bank gives you' }
+];
+let tourState = null;
+const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+async function startTour(){
+  if (tourState) return;
+  closeSettings();
+  tourState = { i:0, startedDemo: !DEMO, returnFocus: document.activeElement };
+  if (!DEMO) await enterDemo(true);
+  const shade = h('div',{class:'tour-shade', 'aria-hidden':'true'});
+  const hole = h('div',{class:'tour-hole', 'aria-hidden':'true'});
+  const tip = h('div',{class:'tour-tip', role:'dialog', 'aria-modal':'true', 'aria-labelledby':'tourTitle'});
+  document.body.append(shade, hole, tip);
+  tourState.els = { shade, hole, tip };
+  tourState.onKey = (e) => {
+    if (e.key === 'Escape'){ e.preventDefault(); endTour(); }
+    else if (e.key === 'Tab'){ // keep keyboard focus inside the guide
+      const f = [...tip.querySelectorAll('button')]; if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
+    }
+  };
+  tourState.onMove = () => placeTour();
+  document.addEventListener('keydown', tourState.onKey);
+  window.addEventListener('resize', tourState.onMove);
+  window.addEventListener('scroll', tourState.onMove, { passive:true });
+  showTourStep();
+}
+async function showTourStep(){
+  if (!tourState) return;
+  const T = TOUR[tourState.i], { tip, hole } = tourState.els;
+  if (T.view && view !== T.view) go(T.view);
+  tip.replaceChildren();
+  tip.className = 'tour-tip' + (T.center ? ' center' : '');
+  tip.append(h('span',{class:'tour-arrow', 'aria-hidden':'true'}), h('h3',{id:'tourTitle'}, T.title));
+  const n = TOUR.length - 2; // the welcome and final cards aren't numbered steps
+  const back = tourState.i > 0 ? h('button',{class:'btn small', type:'button', onclick:() => { tourState.i--; showTourStep(); }}, 'Back') : null;
+  if (T.final){
+    tip.append(h('ul',{class:'tour-gets'},
+      h('li',null, h('span',{html:GETS_ICON.check}), h('span',null,'A ten-second daily check-in, by tapping, typing or speaking')),
+      h('li',null, h('span',{html:GETS_ICON.sun}), h('span',null,'A three-day energy forecast that learns your patterns')),
+      h('li',null, h('span',{html:GETS_ICON.cal}), h('span',null,'A week plan that balances work and rest')),
+      h('li',null, h('span',{html:GETS_ICON.coin}), h('span',null,'A savings buffer, so hard days don’t cost you rent'))),
+      h('p',null,'Your forecast becomes personal after about five days of check-ins.'));
+    const noAccount = API.on && !API.user;
+    tip.append(h('div',{class:'tour-foot'}, back,
+      h('button',{class:'btn small', type:'button', onclick:() => endTour(true)}, 'Keep exploring the demo'),
+      h('button',{class:'btn primary small', type:'button', onclick:() => endTour(false, noAccount)}, noAccount ? 'Create my account' : 'Start my first check-in')));
+  } else {
+    tip.append(h('p',null,T.text));
+    const isWelcome = tourState.i === 0;
+    tip.append(h('div',{class:'tour-foot'},
+      isWelcome ? null : h('span',{class:'tour-count'}, 'Step ' + tourState.i + ' of ' + n),
+      isWelcome ? h('button',{class:'btn small', type:'button', onclick:() => endTour()}, 'Skip the guide') : h('button',{class:'linkbtn', type:'button', onclick:() => endTour()}, 'Skip'),
+      back,
+      h('button',{class:'btn primary small', type:'button', onclick:() => { tourState.i++; showTourStep(); }}, isWelcome ? 'Show me' : 'Next')));
+  }
+  hole.hidden = !!T.center;
+  tourState.els.shade.classList.toggle('dim', !!T.center);
+  if (T.target){
+    const el = document.querySelector(T.target);
+    if (el){
+      const r = el.getBoundingClientRect();
+      const fixed = getComputedStyle(el).position === 'fixed';
+      if (!fixed && (r.top < 70 || r.bottom > window.innerHeight - 40)) el.scrollIntoView({ block: r.height > window.innerHeight * 0.55 ? 'start' : 'center', behavior: reduceMotion() ? 'auto' : 'smooth' });
+      await new Promise(res => setTimeout(res, reduceMotion() ? 30 : 380));
+    }
+  }
+  placeTour();
+  const primary = tip.querySelector('.btn.primary'); if (primary) primary.focus();
+}
+function placeTour(){
+  if (!tourState) return;
+  const T = TOUR[tourState.i], { tip, hole } = tourState.els;
+  const arrow = tip.querySelector('.tour-arrow');
+  if (T.center){ tip.style.top = ''; tip.style.left = ''; return; }
+  const el = document.querySelector(T.target);
+  if (!el){ tip.classList.add('center'); hole.hidden = true; return; }
+  const pad = 8, r = el.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
+  const top = Math.max(4, r.top - pad), left = Math.max(4, r.left - pad);
+  const bottom = Math.min(vh - 4, r.bottom + pad), right = Math.min(vw - 4, r.right + pad);
+  Object.assign(hole.style, { top: top + 'px', left: left + 'px', width: (right - left) + 'px', height: (bottom - top) + 'px' });
+  const tw = tip.offsetWidth, th = tip.offsetHeight, gap = 16;
+  const below = bottom + gap + th <= vh - 8, above = top - gap - th >= 8;
+  let y, side;
+  if (below){ y = bottom + gap; side = 'up'; }
+  else if (above){ y = top - gap - th; side = 'down'; }
+  else { y = vh - th - 12; side = 'none'; } // the target fills the screen: keep the tip at the bottom
+  const cx = Math.min(Math.max((left + right) / 2, 24), vw - 24);
+  const x = Math.min(Math.max(cx - tw / 2, 12), vw - tw - 12);
+  tip.style.top = y + 'px'; tip.style.left = x + 'px';
+  arrow.hidden = side === 'none';
+  arrow.style.left = Math.min(Math.max(cx - x - 9, 18), tw - 36) + 'px';
+  arrow.style.top = side === 'up' ? '-9px' : ''; arrow.style.bottom = side === 'down' ? '-9px' : '';
+}
+async function endTour(stayInDemo, toSignup){
+  if (!tourState) return;
+  const st = tourState; tourState = null;
+  document.removeEventListener('keydown', st.onKey);
+  window.removeEventListener('resize', st.onMove);
+  window.removeEventListener('scroll', st.onMove);
+  Object.values(st.els).forEach(e => e.remove());
+  try { localStorage.setItem('spoonbank:toured', '1'); } catch(e){}
+  if (st.startedDemo && !stayInDemo){
+    await exitDemo(true);
+    if (toSignup){ renderAuth._mode = 'signup'; render(); const u = $('#aUser'); if (u) u.focus(); return; }
+    go('checkin');
+    const first = document.querySelector('#levels button'); if (first) first.focus();
+  } else if (st.returnFocus && st.returnFocus.focus){ st.returnFocus.focus(); }
+}
+$('#openGuide').addEventListener('click', () => startTour());
 
 /* ---------- feedback form (only when signed in to the server) ---------- */
 const fbDlg = $('#feedback'), fbForm = $('#fbForm');
@@ -859,6 +1049,7 @@ fbForm.addEventListener('submit', async (e) => {
 /* ---------- settings dialog ---------- */
 const dlg = $('#settings');
 function openSettings(){
+  $('#loadSample').textContent = DEMO ? 'Exit Maya’s demo' : 'Preview Maya’s demo';
   const st = state.settings;
   $('#sName').value = st.name; $('#sEarn').value = st.dailyEarn; $('#sGoal').value = st.billsGoal; $('#sBuf').value = st.buffer;
   $('#confirmClear').hidden = true;
@@ -876,7 +1067,7 @@ $('#saveSettings').addEventListener('click', async () => {
   st.dailyEarn = num('#sEarn', st.dailyEarn); st.billsGoal = num('#sGoal', st.billsGoal); st.buffer = num('#sBuf', st.buffer);
   closeSettings(); await saveSettings(); toast('Settings saved'); await refresh();
 });
-$('#loadSample').addEventListener('click', loadSample);
+$('#loadSample').addEventListener('click', () => DEMO ? exitDemo() : enterDemo());
 $('#askClear').addEventListener('click', () => { $('#confirmClear').hidden = false; $('#doClear').focus(); });
 $('#keepData').addEventListener('click', () => { $('#confirmClear').hidden = true; });
 $('#doClear').addEventListener('click', clearAll);

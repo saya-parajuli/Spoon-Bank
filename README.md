@@ -73,7 +73,7 @@ Optional extras:
 - The range turns into chances of a low, medium or high day, which the planner uses.
 - Until you train, the server uses simple pattern rules instead, and the app says so.
 
-**Training data, honestly:** there isn't a public dataset of daily energy check-ins, so `ml/synthetic.py` simulates 400 people with their own baselines, weekly rhythms, crashes after pushing hard, flares and missed check-ins. These are **simulated people, not real patients**. Every real account with 14 or more check-ins is added automatically when you retrain (Maya's sample data is excluded). Once you have enough real users, run `python manage.py train_forecaster --real-only`.
+**Training data, honestly:** there isn't a public dataset of daily energy check-ins, so `ml/synthetic.py` simulates 400 people with their own baselines, weekly rhythms, crashes after pushing hard, flares and missed check-ins. These are **simulated people, not real patients**. Every real account with 14 or more check-ins is added automatically when you retrain. Maya's demo is never stored, so it can't end up in training data. Once you have enough real users, run `python manage.py train_forecaster --real-only`.
 
 Training reports accuracy on people the model never saw. A recent run:
 
@@ -102,7 +102,7 @@ All endpoints except sign-in need a signed-in session. Each user only ever sees 
 | GET / PUT | `/api/settings/` | Name, email, daily earnings, bills goal, buffer, re-planned days |
 | GET / DELETE | `/api/checkins/` | All check-ins / delete everything |
 | PUT / DELETE | `/api/checkins/<YYYY-MM-DD>/` | Save or remove one day `{energy, pain, focus}` (1–3) |
-| POST | `/api/sample/` | Replace data with Maya's sample weeks |
+| GET / POST | `/api/demo/` | Maya's demo, built in memory. Needs no account and never saves anything. POST can add a demo check-in, re-planned days and a buffer |
 | GET | `/api/forecast/?days=3` | Forecast with ranges and chances |
 | GET | `/api/plan/` | 7-day plan with savings |
 | POST | `/api/parse/` | Read a sentence into levels `{text}` |
@@ -120,6 +120,19 @@ python manage.py test
 ## Running the app without the backend
 
 Open `frontend/index.html` with VS Code's Live Server extension. The app notices there's no server and works on its own: data stays in that browser and the forecast uses simple pattern rules.
+
+## Design and first-time guide
+
+- **Reading text** uses Atkinson Hyperlegible, a typeface designed by the Braille Institute for readers with low vision; headings use Bricolage Grotesque. Digits use the device's own font. Change fonts in `frontend/index.html` and colours at the top of `frontend/css/styles.css`.
+- **Check-in tiles** show an icon, the level and a few plain words for energy, pain and focus. They're set up in `LEVEL_UI` in `frontend/js/app.js`.
+- **On phones**, the three tabs move to a bottom bar within thumb reach.
+- **First-time guide:** right after creating an account, a short guided tour spotlights each part of the app with an arrow and a sentence, moves across Check-in, Forecast and Week plan using Maya's demo data, and ends with what the app gives you. The **Guide** button in the header replays it anytime, including for visitors without an account. Steps are in `TOUR` in `app.js`. It works with the keyboard (Tab, Enter, Esc) and respects reduced-motion settings.
+
+## Maya's demo
+
+**Settings → Preview Maya's demo** (or **Just looking? Try Maya's demo** on the sign-in screen) shows four weeks of check-ins from Maya, a freelancer whose energy crashes after strong days. It's built fresh each time and **never saved**: a person's own check-ins and settings are set aside untouched and come back when they press **Exit demo**. Visitors can try it without an account.
+
+Older versions had a "Load Maya's sample weeks" button that replaced an account's data. To clean up an account it affected: `/admin` → **Profiles**, tick the account, and choose **Remove Maya's sample check-ins from selected accounts** from the Action menu. It removes only Maya's check-ins (they were all saved in one go) and keeps the person's real ones.
 
 ## Tester feedback
 

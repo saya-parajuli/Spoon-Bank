@@ -5,6 +5,7 @@ import csv
 from django.http import HttpResponse
 
 from .models import CheckIn, Feedback, Profile
+from .sample import remove_sample_checkins
 
 
 @admin.register(CheckIn)
@@ -17,6 +18,14 @@ class CheckInAdmin(admin.ModelAdmin):
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
     list_display = ("user", "name", "daily_earn", "bills_goal", "buffer", "is_sample")
+    list_filter = ("is_sample",)
+    actions = ["remove_maya_sample"]
+
+    @admin.action(description="Remove Maya’s sample check-ins from selected accounts (keeps real check-ins)")
+    def remove_maya_sample(self, request, queryset):
+        total = sum(remove_sample_checkins(p.user) for p in queryset.select_related("user"))
+        self.message_user(request, f"Removed {total} sample check-ins from {queryset.count()} account(s). "
+                                   "Real check-ins were kept.")
 
 
 @admin.register(Feedback)

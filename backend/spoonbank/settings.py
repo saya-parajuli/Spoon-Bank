@@ -112,7 +112,7 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_THROTTLE_RATES": {"login": "10/min", "password_reset": "5/hour"},
-    "DEFAULT_THROTTLE_RATES": {"auth": "30/hour", "password_reset": "5/hour"},
+    "DEFAULT_THROTTLE_RATES": {"auth": "30/hour", "password_reset": "5/hour", "demo": "300/hour"},
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"]
     + (["rest_framework.renderers.BrowsableAPIRenderer"] if DEBUG else []),
 }
