@@ -246,7 +246,7 @@ class SampleCleanupTests(ApiTestCase):
         # what the old button did: a month of Maya saved in one go…
         CheckIn.objects.bulk_create([CheckIn(user=u, **c) for c in maya_checkins(today)])
         p = get_profile(u)
-        p.name, p.buffer, p.is_sample = "Maya", 1500, True
+        p.name, p.legacy_buffer, p.is_sample = "Maya", 1500, True
         p.save()
         # …then the person's real check-in today, made later
         real = CheckIn.objects.create(user=u, date=today, energy=2, pain=2, focus=2)
@@ -255,4 +255,85 @@ class SampleCleanupTests(ApiTestCase):
         self.assertGreater(removed, 20)
         self.assertEqual(list(CheckIn.objects.filter(user=u).values_list("date", flat=True)), [today])
         p.refresh_from_db()
-        self.assertEqual((p.name, p.buffer, p.is_sample), ("Asha", 0, False))
+        self.assertEqual((p.name, p.legacy_buffer, p.is_sample), ("Asha", None, False))
+
+
+class PrivateMoneyTests(ApiTestCase):
+    BOX = "v1.aXYxMjM0NTY3ODkw.c2NyYW1ibGVkLXRleHQ="  # what the browser sends: unreadable to the server
+
+    def test_server_stores_only_the_encrypted_box(self):
+        from core.models import Profile
+        self.register("priya")
+        me = self.client.get("/api/auth/me/").json()
+        self.assertTrue(me["user"]["moneySalt"])
+        r = self.put("/api/settings/", {"moneyBox": self.BOX, "dailyEarn": 999999})
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        for k in ("dailyEarn", "billsGoal", "buffer", "legacyMoney"):
+            self.assertNotIn(k, data)  # readable money is never sent back
+        self.assertEqual(data["moneyBox"], self.BOX)
+        p = Profile.objects.get(user__username="priya")
+        self.assertEqual((p.legacy_daily_earn, p.legacy_bills_goal, p.legacy_buffer), (None, None, None))
+
+    def test_rejects_unencrypted_box(self):
+        self.register("raju")
+        self.assertEqual(self.put("/api/settings/", {"moneyBox": '{"dailyEarn": 2000}'}).status_code, 400)
+
+    def test_old_readable_values_go_back_to_their_owner_once_then_are_wiped(self):
+        from django.contrib.auth.models import User
+        from core.models import get_profile
+        self.register("old")
+        p = get_profile(User.objects.get(username="old"))
+        p.legacy_daily_earn, p.legacy_bills_goal, p.legacy_buffer = 3000, 15000, 2500
+        p.save()
+        self.assertEqual(self.client.get("/api/settings/").json()["legacyMoney"],
+                         {"dailyEarn": 3000, "billsGoal": 15000, "buffer": 2500})
+        self.put("/api/settings/", {"moneyBox": self.BOX})
+        p.refresh_from_db()
+        self.assertIsNone(p.legacy_daily_earn)
+        self.assertNotIn("legacyMoney", self.client.get("/api/settings/").json())
+
+    def test_admin_never_shows_money(self):
+        from django.contrib.auth.models import User
+        from core.models import get_profile
+        self.register("hidden")
+        u = User.objects.get(username="hidden")
+        p = get_profile(u)
+        p.money_box, p.legacy_daily_earn = self.BOX, 4321
+        p.save()
+        User.objects.create_superuser("boss", "boss@example.com", "boss-pass-12345")
+        self.client.logout()
+        self.client.login(username="boss", password="boss-pass-12345")
+        for url in ("/admin/core/profile/", f"/admin/core/profile/{p.pk}/change/"):
+            html = self.client.get(url).content.decode()
+            self.assertNotIn(self.BOX, html)
+            self.assertNotIn("4321", html)
+            self.assertNotIn("money", html.lower())
+
+    def test_password_reset_clears_the_unreadable_box(self):
+        import re as _re
+        from core.models import Profile
+        self.register("forgetful", email="f@example.com")
+        self.put("/api/settings/", {"moneyBox": self.BOX})
+        self.post("/api/auth/logout/")
+        self.fresh_csrf()
+        self.post("/api/auth/password-reset/", {"identifier": "forgetful"})
+        uid, token = _re.search(r"uid=([^&\s]+)&token=([^\s\"<]+)", mail.outbox[-1].body).groups()
+        self.post("/api/auth/password-reset/confirm/", {"uid": uid, "token": token, "password": "brand-new-spoons-9"})
+        self.assertEqual(Profile.objects.get(user__username="forgetful").money_box, "")
+
+    def test_check_password(self):
+        self.register("checker")
+        self.assertEqual(self.post("/api/auth/check-password/", {"password": PW}).status_code, 200)
+        self.assertEqual(self.post("/api/auth/check-password/", {"password": "wrong-one"}).status_code, 400)
+
+    def test_plan_contains_no_money(self):
+        from django.contrib.auth.models import User
+        from core.models import CheckIn
+        from core.sample import maya_checkins
+        self.register("planner")
+        u = User.objects.get(username="planner")
+        CheckIn.objects.bulk_create([CheckIn(user=u, **c) for c in maya_checkins(timezone.localdate())])
+        plan = self.client.get("/api/plan/").json()["plan"]
+        self.assertNotIn("needed", plan)
+        self.assertNotIn("save", plan["days"][0])

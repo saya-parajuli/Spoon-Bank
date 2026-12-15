@@ -261,3 +261,4 @@ fieldset.q.missing legend{color:var(--danger)}
 .skip:focus{top:8px}
 main:focus{outline:none}
 h1:focus{outline:none}
+.moneynote{margin:-4px 0 14px;font-size:.88rem;color:var(--ink-soft);background:var(--surface-2);border-radius:var(--radius-sm);padding:8px 12px}

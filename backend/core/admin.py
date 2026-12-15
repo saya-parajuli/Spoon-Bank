@@ -17,7 +17,10 @@ class CheckInAdmin(admin.ModelAdmin):
 
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
-    list_display = ("user", "name", "daily_earn", "bills_goal", "buffer", "is_sample")
+    # Money details are deliberately absent: they're encrypted and only the user can read them.
+    list_display = ("user", "name", "is_sample")
+    fields = ("user", "name", "is_sample")
+    readonly_fields = ("user",)
     list_filter = ("is_sample",)
     actions = ["remove_maya_sample"]
 

@@ -3,7 +3,6 @@ from datetime import date, timedelta
 
 from django.db import transaction
 from django.utils import timezone
-from types import SimpleNamespace
 
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
@@ -16,7 +15,7 @@ from ml.planner import plan
 
 from accounts.views import clean_email
 
-from .models import CheckIn, Feedback, get_profile
+from .models import CheckIn, Feedback, get_profile, wipe_plaintext_money
 from .parsing import parse_checkin
 from .sample import maya_checkins
 
@@ -54,10 +53,15 @@ def settings_json(p, today=None):
         if keep != p.overrides:
             p.overrides = keep
             p.save(update_fields=["overrides"])
-    return {"name": p.name, "email": p.user.email, "dailyEarn": p.daily_earn, "billsGoal": p.bills_goal, "buffer": p.buffer,
+    data = {"name": p.name, "email": p.user.email, "moneyBox": p.money_box, "moneySalt": p.money_salt,
             "overrides": p.overrides or {}, "sample": p.is_sample,
             "feedbackGiven": Feedback.objects.filter(user=p.user).count(),
             "updatedAt": int(p.updated_at.timestamp() * 1000) if p.updated_at else 0}
+    # Old readable values go back to their owner only, so the browser can encrypt them.
+    if not p.money_box and p.legacy_daily_earn is not None:
+        data["legacyMoney"] = {"dailyEarn": p.legacy_daily_earn, "billsGoal": p.legacy_bills_goal,
+                               "buffer": p.legacy_buffer or 0}
+    return data
 
 
 def _history(user):
@@ -89,9 +93,13 @@ def settings_view(request):
                 return Response({"error": err, "fields": {"email": err}}, status=400)
             request.user.email = email
             request.user.save(update_fields=["email"])
-        amount("dailyEarn", "daily_earn")
-        amount("billsGoal", "bills_goal")
-        amount("buffer", "buffer")
+        if "moneyBox" in d:
+            box = str(d.get("moneyBox") or "")
+            if box and (not box.startswith("v1.") or len(box) > 4000):
+                return Response({"error": "Money details must be encrypted by the app."}, status=400)
+            p.money_box = box
+            if box:
+                wipe_plaintext_money(p, save=False)  # the encrypted copy replaces the readable one
         if "overrides" in d:
             ov = d["overrides"] if isinstance(d["overrides"], dict) else {}
             p.overrides = {k: v for k, v in ov.items() if _parse_day(k) and v in TYPES}
@@ -108,8 +116,8 @@ def checkins(request):
         with transaction.atomic():
             qs.delete()
             p = get_profile(request.user)
-            p.buffer, p.overrides, p.is_sample = 0, {}, False
-            p.daily_earn, p.bills_goal = C.DEFAULT_DAILY_EARN, C.DEFAULT_BILLS_GOAL
+            p.overrides, p.is_sample, p.money_box = {}, False, ""
+            wipe_plaintext_money(p, save=False)
             p.save()
         return Response({"checkins": [], "settings": settings_json(p)})
     days = request.query_params.get("days")
@@ -175,7 +183,6 @@ def demo_view(request):
     overrides = {k: v for k, v in ov.items() if _parse_day(k) and k >= today.isoformat() and v in TYPES}
 
     history = {r["date"]: C.spoons_of(r["energy"], r["pain"], r["focus"]) for r in rows}
-    profile = SimpleNamespace(daily_earn=2000, bills_goal=12000, buffer=buffer, overrides=overrides)
     fc3 = forecast(history, today, 3)
     fc7 = forecast(history, today, C.HORIZON)
     checkins = [{"date": r["date"].isoformat(), "energy": r["energy"], "pain": r["pain"], "focus": r["focus"],
@@ -183,7 +190,7 @@ def demo_view(request):
     settings = {"name": "Maya", "email": "", "dailyEarn": 2000, "billsGoal": 12000, "buffer": buffer,
                 "overrides": overrides, "sample": True, "feedbackGiven": 0, "updatedAt": 0}
     return Response({"checkins": checkins, "settings": settings, "forecast": fc3,
-                     "plan": plan(fc7["days"], profile)})
+                     "plan": plan(fc7["days"], overrides)})
 
 
 @api_view(["GET"])
@@ -198,7 +205,7 @@ def forecast_view(request):
 @api_view(["GET"])
 def plan_view(request):
     fc = forecast(_history(request.user), _today(request), C.HORIZON)
-    result = plan(fc["days"], get_profile(request.user))
+    result = plan(fc["days"], get_profile(request.user).overrides)
     return Response({"plan": result, "forecast": {k: v for k, v in fc.items() if k != "days"}})
 
 

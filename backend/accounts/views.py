@@ -69,7 +69,8 @@ def _me(request):
     user = request.user
     data = {"authenticated": user.is_authenticated, "config": client_config()}
     if user.is_authenticated:
-        data["user"] = {"username": user.username, "name": get_profile(user).name, "email": user.email}
+        p = get_profile(user)
+        data["user"] = {"username": user.username, "name": p.name, "email": user.email, "moneySalt": p.money_salt}
     return data
 
 
@@ -142,6 +143,15 @@ def logout_view(request):
 
 
 @api_view(["POST"])
+@throttle_classes([AuthThrottle])
+def check_password(request):
+    """Confirms the signed-in person's password, so the browser can unlock their money details."""
+    if not request.user.check_password(str(request.data.get("password", ""))):
+        return Response({"error": "That password isn’t right."}, status=400)
+    return Response({"ok": True})
+
+
+@api_view(["POST"])
 @permission_classes([AllowAny])
 @throttle_classes([ResetThrottle])
 def password_reset_request(request):
@@ -183,5 +193,9 @@ def password_reset_confirm(request):
         return Response({"error": " ".join(e.messages)}, status=400)
     user.set_password(password)
     user.save()  # this also makes the link stop working
+    # Money details were encrypted with the old password, so they can't be opened any more.
+    p = get_profile(user)
+    p.money_box = ""
+    p.save(update_fields=["money_box"])
     login(request, user)
     return Response(_me(request))

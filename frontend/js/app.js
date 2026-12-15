@@ -176,10 +176,21 @@ function fromServerCheckins(list){ const cs = {}; (list || []).forEach(o => { co
 async function loadAccountData(){
   const [st, cs] = await Promise.all([api('/api/settings/?' + tq()), api('/api/checkins/')]);
   state = { checkins: fromServerCheckins(cs.checkins), settings: cleanSettings(st) };
+  MONEY.box = st.moneyBox || ''; MONEY.legacy = st.legacyMoney || null;
+  MONEY.salt = st.moneySalt || (API.user && API.user.moneySalt) || '';
+  if (!MONEY.key && API.user) MONEY.key = await keyGet(API.user.username);
+  await unlockMoney();
+  if (MONEY.err){ toast(MONEY.err); MONEY.err = ''; }
 }
 async function apiPutSettings(){
-  try{ state.settings = cleanSettings(await api('/api/settings/?' + tq(), { method:'PUT', body: state.settings })); setSync('server'); }
-  catch(e){ toast(e.message); setSync('error'); }
+  if (!MONEY.key){ MONEY.locked = true; render(); return; }
+  const { dailyEarn, billsGoal, buffer, ...rest } = state.settings;
+  try{
+    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, buffer }) };
+    const s = await api('/api/settings/?' + tq(), { method:'PUT', body });
+    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, buffer };
+    MONEY.box = s.moneyBox || ''; setSync('server');
+  }catch(e){ toast(e.message); setSync('error'); }
 }
 // Recompute the forecast and plan: from the server's ML model when signed in, on this device otherwise.
 async function refresh(){
@@ -187,7 +198,7 @@ async function refresh(){
   if (API.on && API.user && !DEMO){
     try{
       const [f, p] = await Promise.all([api('/api/forecast/?days=3&' + tq()), api('/api/plan/?' + tq())]);
-      derived = { forecast: f.days, plan: p.plan,
+      derived = { forecast: f.days, plan: applyMoney(p.plan, state.settings),
         info: { n: f.n, crashCount: f.crashCount || 0, method: f.method, metrics: f.metrics, planMethod: p.plan && p.plan.method } };
       setSync('server');
     }catch(e){
@@ -259,6 +270,7 @@ function renderAuth(){
         me = await api(mode === 'signin' ? '/api/auth/login/' : '/api/auth/register/', { method:'POST', body });
       }
       API.user = me.user; applyServerConfig(me.config);
+      await rememberKey(val('aPass'), me.user); // the key that encrypts this person's money details
       renderAuth._err = ''; renderAuth._msg = ''; renderAuth._mode = 'signin';
       await loadAccountData(); syncDraftFromToday();
       if (mode === 'signup'){ await refresh(); startTour(); return; }
@@ -276,10 +288,129 @@ function renderAuth(){
 }
 async function signOut(){
   closeSettings(); DEMO = null;
+  if (API.user) await keyDel(API.user.username);
+  Object.assign(MONEY, { key:null, locked:false, box:'', legacy:null, salt:'', err:'' });
   try{ await api('/api/auth/logout/', { method:'POST' }); }catch(e){}
   API.user = null; state = { checkins:{}, settings: defaultSettings() }; derived = { forecast:null, plan:null, info:null };
   renderCheckin._text = ''; renderCheckin._note = ''; renderAuth._mode = 'signin'; renderAuth._err = '';
   render();
+}
+
+/* ---------- private money details ----------
+   Daily earnings, the bills goal and the buffer are encrypted in this browser (AES-GCM) with a key
+   made from the user's password (PBKDF2, 310,000 rounds). The server only stores the encrypted text,
+   so nobody else can read the numbers: not the admin, not the database console. The key is kept in
+   this browser (IndexedDB) and can't be exported; signing out deletes it. */
+const MONEY = { key:null, locked:false, box:'', legacy:null, salt:'', err:'' };
+const te = new TextEncoder(), td = new TextDecoder();
+const toB64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function deriveMoneyKey(password, salt){
+  const base = await crypto.subtle.importKey('raw', te.encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name:'PBKDF2', salt: te.encode('spoonbank-money:' + salt), iterations: 310000, hash:'SHA-256' },
+    base, { name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']);
+}
+async function sealMoney(key, obj){
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name:'AES-GCM', iv }, key, te.encode(JSON.stringify(obj)));
+  return 'v1.' + toB64(iv) + '.' + toB64(ct);
+}
+async function openMoneyBox(key, box){
+  const [v, iv, ct] = String(box).split('.');
+  if (v !== 'v1' || !iv || !ct) throw new Error('Unknown format');
+  return JSON.parse(td.decode(await crypto.subtle.decrypt({ name:'AES-GCM', iv: fromB64(iv) }, key, fromB64(ct))));
+}
+function keyStore(mode, fn){
+  return new Promise((resolve) => {
+    let req;
+    try { req = indexedDB.open('spoonbank', 1); } catch(e){ return resolve(null); }
+    req.onupgradeneeded = () => req.result.createObjectStore('keys');
+    req.onerror = () => resolve(null);
+    req.onsuccess = () => {
+      try {
+        const tx = req.result.transaction('keys', mode), out = fn(tx.objectStore('keys'));
+        tx.oncomplete = () => resolve(out && 'result' in out ? out.result : null);
+        tx.onerror = () => resolve(null);
+      } catch(e){ resolve(null); }
+    };
+  });
+}
+const keyGet = name => keyStore('readonly', s => s.get(name));
+const keySet = (name, key) => keyStore('readwrite', s => s.put(key, name));
+const keyDel = name => keyStore('readwrite', s => s.delete(name));
+function setMoney(m){
+  const d = defaultSettings(), num = (v, def) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : def; };
+  state.settings.dailyEarn = num(m && m.dailyEarn, d.dailyEarn);
+  state.settings.billsGoal = num(m && m.billsGoal, d.billsGoal);
+  state.settings.buffer = num(m && m.buffer, 0);
+}
+// Open the money details with this browser's key. Returns false if the password is needed first.
+async function unlockMoney(){
+  if (!MONEY.key){ MONEY.locked = true; return false; }
+  MONEY.locked = false;
+  if (MONEY.box){
+    try { setMoney(await openMoneyBox(MONEY.key, MONEY.box)); }
+    catch(e){
+      MONEY.box = ''; setMoney(null);
+      MONEY.err = 'Your money details were saved with an older password, so they can’t be opened. Please enter them again in Settings.';
+    }
+  } else if (MONEY.legacy){
+    // saved before encryption existed: encrypt them now, and the server deletes its readable copy
+    setMoney(MONEY.legacy); MONEY.legacy = null;
+    await apiPutSettings();
+  } else setMoney(null);
+  return true;
+}
+async function rememberKey(password, user){
+  MONEY.salt = user.moneySalt || MONEY.salt;
+  MONEY.key = await deriveMoneyKey(password, MONEY.salt);
+  await keySet(user.username, MONEY.key);
+}
+function renderUnlock(){
+  const err = h('p',{class:'parsenote', role:'alert', style:'color:var(--danger)'}, '');
+  const pass = h('input',{id:'uPass', type:'password', autocomplete:'current-password', required:true});
+  const submit = h('button',{class:'btn primary', type:'submit'}, 'Unlock');
+  const form = h('form',{class:'card', style:'max-width:460px;margin:0 auto', onsubmit: async (e) => {
+    e.preventDefault(); err.textContent = ''; submit.disabled = true; submit.textContent = 'Unlocking…';
+    try {
+      await api('/api/auth/check-password/', { method:'POST', body:{ password: pass.value } });
+      await rememberKey(pass.value, API.user);
+      await unlockMoney(); syncDraftFromToday();
+      toast(MONEY.err || 'Unlocked'); MONEY.err = '';
+      await refresh();
+    } catch(ex){ err.textContent = ex.message; submit.disabled = false; submit.textContent = 'Unlock'; pass.focus(); }
+  }},
+    h('h2',{style:'margin:0 0 6px'}, '🔒 Unlock your money details'),
+    h('p',{style:'margin:0 0 14px;color:var(--ink-soft)'}, 'Your earnings and savings are encrypted with your password, so only you can see them. Not even the Spoon Bank team can. Enter your password once to open them on this device.'),
+    h('div',{class:'field'}, h('label',{for:'uPass'}, 'Password'), pass),
+    err,
+    h('div',{class:'row', style:'gap:14px'}, submit, h('button',{class:'linkbtn', type:'button', onclick: () => signOut()}, 'Sign out')),
+    h('p',{style:'margin:16px 0 0;font-size:.9rem;color:var(--muted)'}, 'Forgot your password? Sign out and choose “Forgot password?”. After a reset you’ll enter your earnings and savings again. Your check-ins are kept.'));
+  return [h('div',{class:'headrow'}, h('div',null, h('h1',null, 'Welcome back' + (API.user && API.user.name ? ', ' + API.user.name : '')))), form];
+}
+// The week plan from the server says which days are work or rest; the money part is worked out
+// here, because only this browser can read the person's money details.
+function applyMoney(P, st){
+  if (!P) return P;
+  const earn = st.dailyEarn, days = P.days.map(d => ({ ...d }));
+  const r100 = x => Math.round(x / 100) * 100;
+  const hard = days.reduce((s, x) => s + (x.type === 'rest' ? 1 : (x.pLow || 0) * (x.type === 'light' ? 0.6 : 1)), 0);
+  const needed = r100(hard * earn), gap = Math.max(0, needed - st.buffer);
+  const share = x => (CONFIG.saveShare || {})[x.type] || 0;
+  const wsum = days.reduce((s, x) => s + share(x), 0);
+  let capped = false;
+  for (const x of days){
+    let save = wsum ? r100(gap * share(x) / wsum) : 0;
+    const cap = r100(earn * ((CONFIG.maxSaveShare || {})[x.type] || 0));
+    if (save > cap){ save = cap; capped = true; }
+    x.save = save;
+  }
+  let bal = st.buffer;
+  for (const x of days){
+    if (x.type === 'rest'){ x.covered = bal >= earn; x.short = Math.max(0, earn - bal); bal = Math.max(0, bal - earn); }
+    else bal += x.save;
+  }
+  return { ...P, days, needed, gap, capped, planned: days.reduce((s, x) => s + x.save, 0) };
 }
 
 /* ---------- forecasting ---------- */
@@ -649,9 +780,11 @@ function render(){
   // remember which control had keyboard focus, so it keeps focus after the screen updates
   const fid = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fid : null;
   const gate = API.on && !DEMO && (!API.user || !!resetParams);
-  document.querySelector('.tabs').hidden = gate;
-  $('#openSettings').hidden = gate;
+  const locked = !gate && API.on && !DEMO && MONEY.locked;
+  document.querySelector('.tabs').hidden = gate || locked;
+  $('#openSettings').hidden = gate || locked;
   updateWho();
+  if (locked){ $('#sync').textContent = 'Locked'; document.title = 'Unlock – Spoon Bank'; $('#main').replaceChildren(...renderUnlock()); const u = $('#uPass'); if (u) u.focus(); return; }
   if (gate){ $('#sync').textContent = 'Not signed in'; document.title = 'Sign in – Spoon Bank'; $('#main').replaceChildren(...renderAuth()); return; }
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
   const main = $('#main');
@@ -840,7 +973,7 @@ async function refreshDemo(){
   try{
     const r = await api('/api/demo/?' + tq(), { method:'POST', body });
     state = { checkins: fromServerCheckins(r.checkins), settings: cleanSettings(r.settings) };
-    derived = { forecast: r.forecast.days, plan: r.plan,
+    derived = { forecast: r.forecast.days, plan: applyMoney(r.plan, state.settings),
       info: { n: r.forecast.n, crashCount: r.forecast.crashCount || 0, method: r.forecast.method, metrics: r.forecast.metrics, planMethod: r.plan && r.plan.method } };
   }catch(e){ toast(e.message); }
 }
@@ -1049,6 +1182,9 @@ fbForm.addEventListener('submit', async (e) => {
 /* ---------- settings dialog ---------- */
 const dlg = $('#settings');
 function openSettings(){
+  $('#moneyNote').textContent = API.on && API.user && !DEMO
+    ? '🔒 Only you can see your earnings and savings. They’re encrypted with your password before they leave this device.'
+    : (DEMO ? 'These are Maya’s example numbers.' : 'Saved only on this device.');
   $('#loadSample').textContent = DEMO ? 'Exit Maya’s demo' : 'Preview Maya’s demo';
   const st = state.settings;
   $('#sName').value = st.name; $('#sEarn').value = st.dailyEarn; $('#sGoal').value = st.billsGoal; $('#sBuf').value = st.buffer;

@@ -2,8 +2,10 @@
 
 For every possible week (3 choices x 7 days = 2,187 plans) the planner adds up the expected value
 of each day, using the forecast's chance of a low, medium or high day and the UTILITY table in
-config.py, then keeps the best plan that respects the pacing rule. Savings are sized from the
-expected number of hard days.
+config.py, then keeps the best plan that respects the pacing rule.
+
+Money (how much to save, whether the buffer covers a rest day) is worked out in the user's
+browser, because only the browser can read their encrypted money details.
 """
 import itertools
 
@@ -44,16 +46,15 @@ def best_week(days, fixed=None):
     return list(best), values
 
 
-def plan(days, profile):
+def plan(days, overrides=None):
     """days: 7 forecast days (from forecaster.forecast). Returns the frontend's plan shape."""
     if not days:
         return None
-    overrides = profile.overrides or {}
+    overrides = overrides or {}
     fixed = {i: overrides[d["date"]] for i, d in enumerate(days) if overrides.get(d["date"]) in TYPES}
     suggested, values = best_week(days)
     chosen, _ = best_week(days, fixed) if fixed else (suggested, values)
 
-    earn, buffer = profile.daily_earn, profile.buffer
     out = []
     for i, d in enumerate(days):
         kind, sugg = chosen[i], suggested[i]
@@ -73,28 +74,6 @@ def plan(days, profile):
         out.append({**d, "type": kind, "suggested": sugg, "overridden": overridden,
                     "why": why + d["reasons"], "value": round(values[i][kind], 3)})
 
-    # expected hard days: a rest day costs a day's pay; other days cost it with the chance of a low day
-    hard = sum(1.0 if x["type"] == "rest" else x["pLow"] * (0.6 if x["type"] == "light" else 1.0) for x in out)
-    needed = r100(hard * earn)
-    gap = max(0, needed - buffer)
-    weight = lambda x: C.SAVE_SHARE.get(x["type"], 0.0)
-    wsum = sum(weight(x) for x in out)
-    capped = False
-    for x in out:
-        save = r100(gap * weight(x) / wsum) if wsum else 0
-        cap = r100(earn * C.MAX_SAVE_SHARE.get(x["type"], 0.0))
-        if save > cap:
-            save, capped = cap, True
-        x["save"] = save
-    bal = buffer
-    for x in out:
-        if x["type"] == "rest":
-            x["covered"] = bal >= earn
-            x["short"] = max(0, earn - bal)
-            bal = max(0, bal - earn)
-        else:
-            bal += x["save"]
     counts = {t: sum(1 for x in out if x["type"] == t) for t in TYPES}
-    return {"days": out, "needed": needed, "gap": gap, "capped": capped,
-            "planned": sum(x["save"] for x in out), "counts": counts,
+    return {"days": out, "counts": counts,
             "method": f"Best of {3 ** len(days):,} possible weeks, using the forecast’s chances"}

@@ -12,9 +12,16 @@ class Profile(models.Model):
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
     name = models.CharField(max_length=40, blank=True)
-    daily_earn = models.PositiveIntegerField(default=C.DEFAULT_DAILY_EARN)
-    bills_goal = models.PositiveIntegerField(default=C.DEFAULT_BILLS_GOAL)
-    buffer = models.PositiveIntegerField(default=0)
+    # Money details are private. The user's browser encrypts them with a key made from their
+    # password, so only the encrypted text is stored here. Nobody else can read it: not the
+    # admin, not the database console, not the server.
+    money_box = models.TextField(blank=True, default="")
+    money_salt = models.CharField(max_length=32, blank=True, default="")
+    # Readable values from before encryption existed. Each one is handed back to its owner's
+    # browser once, encrypted there, and then wiped (see core/views.py).
+    legacy_daily_earn = models.PositiveIntegerField(null=True, blank=True)
+    legacy_bills_goal = models.PositiveIntegerField(null=True, blank=True)
+    legacy_buffer = models.PositiveIntegerField(null=True, blank=True)
     overrides = models.JSONField(default=dict, blank=True)  # {"2026-12-14": "rest", ...}
     is_sample = models.BooleanField(default=False)  # data is Maya's demo weeks
     updated_at = models.DateTimeField(auto_now=True)
@@ -51,7 +58,17 @@ class CheckIn(models.Model):
 
 def get_profile(user):
     profile, _ = Profile.objects.get_or_create(user=user)
+    if not profile.money_salt:
+        import secrets
+        profile.money_salt = secrets.token_urlsafe(16)
+        profile.save(update_fields=["money_salt"])
     return profile
+
+
+def wipe_plaintext_money(profile, save=True):
+    profile.legacy_daily_earn = profile.legacy_bills_goal = profile.legacy_buffer = None
+    if save:
+        profile.save(update_fields=["legacy_daily_earn", "legacy_bills_goal", "legacy_buffer"])
 
 
 class Feedback(models.Model):

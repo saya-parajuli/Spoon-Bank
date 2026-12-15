@@ -99,7 +99,8 @@ All endpoints except sign-in need a signed-in session. Each user only ever sees 
 | POST | `/api/auth/logout/` | Sign out |
 | POST | `/api/auth/password-reset/` | Email a reset link `{identifier}` (username or email). Same answer whether or not the account exists; 5 per hour |
 | POST | `/api/auth/password-reset/confirm/` | Set a new password `{uid, token, password}` and sign in |
-| GET / PUT | `/api/settings/` | Name, email, daily earnings, bills goal, buffer, re-planned days |
+| GET / PUT | `/api/settings/` | Name, email, re-planned days, and `moneyBox`: the encrypted money details |
+| POST | `/api/auth/check-password/` | Confirms the signed-in user's password, to unlock money details on a new device |
 | GET / DELETE | `/api/checkins/` | All check-ins / delete everything |
 | PUT / DELETE | `/api/checkins/<YYYY-MM-DD>/` | Save or remove one day `{energy, pain, focus}` (1–3) |
 | GET / POST | `/api/demo/` | Maya's demo, built in memory. Needs no account and never saves anything. POST can add a demo check-in, re-planned days and a buffer |
@@ -120,6 +121,19 @@ python manage.py test
 ## Running the app without the backend
 
 Open `frontend/index.html` with VS Code's Live Server extension. The app notices there's no server and works on its own: data stays in that browser and the forecast uses simple pattern rules.
+
+## Privacy: money details only the user can read
+
+Daily earnings, the rent and bills goal, and the savings buffer are **encrypted in the user's browser** before they're sent:
+
+- The key is made from the user's password (PBKDF2, 310,000 rounds, with a per-user salt) and used with AES-GCM 256. It stays in that browser (IndexedDB, not exportable) and is deleted on sign-out.
+- The server stores only the encrypted text (`Profile.money_box`). The admin, the database console and the server code can't read the numbers, and the admin shows no money fields at all.
+- The week plan's savings amounts are worked out in the browser (`applyMoney` in `app.js`); the server only decides which days are work, light or rest.
+- On a new device or browser, the app asks for the password once to unlock the money details.
+- **After a password reset, the old key is gone**, so the user enters their money details again. Check-ins aren't affected.
+- Values saved before encryption existed are handed back to their owner once, encrypted in their browser, and then wiped from the database. To wipe any left over from people who haven't signed in since: `python manage.py purge_plaintext_money` (those people re-enter their money details).
+
+Check-ins (energy, pain, focus) are stored normally so the forecast can learn from them, and the admin can see them.
 
 ## Design and first-time guide
 

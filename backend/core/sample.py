@@ -47,9 +47,8 @@ def remove_sample_checkins(user):
     if profile.is_sample or removed:
         if profile.name == "Maya":
             profile.name = user.first_name or ""
-        if profile.buffer == 1500:
-            profile.buffer = 0
-        profile.daily_earn, profile.bills_goal = C.DEFAULT_DAILY_EARN, C.DEFAULT_BILLS_GOAL
+        # the money values were Maya's too, so remove them
+        profile.legacy_daily_earn = profile.legacy_bills_goal = profile.legacy_buffer = None
         profile.overrides, profile.is_sample = {}, False
         profile.save()
     return removed
