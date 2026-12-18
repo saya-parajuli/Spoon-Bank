@@ -57,12 +57,23 @@ const MESSAGES = [
   'This view uses simple rules based on your check-ins, not a trained model. It is a rough guide, not a promise or medical advice.',
   'Each estimate shows a range, how many check-ins it is based on, and a confidence label. A wider range means more uncertainty.',
   'Your money details were saved with an older password, so they can’t be opened. Please enter them again in Money.',
+  'Your account was deleted.', 'You haven’t logged yesterday’s spending yet.', 'Open Money', 'Your money details',
+  'Expenses', 'Log spending as it happens. Entries are saved privately on this device or inside your encrypted account data.',
+  'Add an expense today', 'Add an expense to yesterday', 'Amount (NPR)', 'Note (optional)', 'Add expense', 'Expense', 'Delete',
+  'Spent so far', 'Today’s budget', 'Remaining', 'Yesterday', 'Yesterday’s expenses', 'No itemised expenses logged yet.',
+  'Set a budget in Money', 'You didn’t log anything yesterday.', 'Spent nothing, or add an amount?', 'Spent (NPR)',
+  'Enter an amount, or tap Skip.', 'This day already has 30 expenses, or the amount is invalid.', 'Expense added', 'Expense deleted',
+  'Over by NPR 250', 'Enter an amount from NPR 0 to NPR 100,000,000.', 'Delete expense, NPR 250',
+  'Afternoon NPR 220 · Evening NPR 180', ' · NPR 250 spent',
   'Your account was deleted.', 'Read aloud', 'Stop reading', 'Read this screen aloud', 'Reading speed', 'Read messages aloud automatically',
   'Using a Hindi voice, because this device has no Nepali voice.', 'Reading aloud isn’t available in this browser.',
   'This device has no Nepali voice, so reading may sound wrong. You can add one in your device’s text-to-speech settings.', 'Voice: Google हिन्दी',
   'The 🔊 button reads the current screen aloud. If you use a screen reader such as NVDA, TalkBack or VoiceOver, you don’t need it: the app works with your screen reader directly.', 'You haven’t logged yesterday’s spending yet.', 'Open Money', 'Your money details',
-  'Hard-day savings buffer: NPR 1,500 · covers 1 hard day', 'Money – Spoon Bank',   'Money (demo) – Spoon Bank', 'Patterns – Spoon Bank',
-  'In Maya’s demo you can look around Money, but amounts can’t be changed.', 'Check-in, Patterns, Week plan and Money are always here.', 'Thank you! Your feedback was sent.', 'All data cleared', 'Exit the demo first. The demo doesn’t change your data.',
+  'Hard-day savings buffer: NPR 1,500 · covers 1 hard day', 'Money – Spoon Bank', 'Money (demo) – Spoon Bank', 'Patterns – Spoon Bank',
+  'Expenses – Spoon Bank', 'Expenses (demo) – Spoon Bank',
+  'In Maya’s demo you can look around Money, but amounts can’t be changed.',
+  'Check-in, Patterns, Week plan, Money and Expenses are always here.',
+  'Thank you! Your feedback was sent.', 'All data cleared', 'Exit the demo first. The demo doesn’t change your data.',
   'Show gentle suggestions on low-energy days', 'Optional everyday ideas, not a diagnosis or medical advice.',
   'You can dismiss them for the day.', "Some ideas, ignore any that don't fit", 'Do the smallest important task only.',
   'Move a commitment if you can.', 'Eat, drink water, or rest if that suits you.', 'Ask someone for help with one thing.',
@@ -81,6 +92,9 @@ test('numbers, days and amounts carry over correctly', () => {
   assert.strictEqual(I18N.t('Your past check-ins have tended to be lower on Wednesdays.'), 'बुधबारका दिनमा तपाईंका चेक-इन प्रायः कम देखिएका छन्।');
   assert.strictEqual(I18N.t('How are you today, Asha?'), 'Asha, आज कस्तो छ?');
   assert.strictEqual(I18N.t('How are you today, Maya?'), 'माया, आज कस्तो छ?');
+  assert.strictEqual(I18N.t('Over by NPR 250'), 'रु. 250 बढी खर्च');
+  assert.strictEqual(I18N.t(' · NPR 250 spent'), ' · रु. 250 खर्च');
+  assert.strictEqual(I18N.t('Delete expense, NPR 250'), 'रु. 250 को खर्च हटाउनुहोस्');
 });
 
 test('English mode leaves text untouched', () => {

@@ -148,7 +148,7 @@ Daily earnings, the rent and bills goal, the daily spending allowance, the last 
 - **After a password reset, the old key is gone**, so the user enters their money details again. Check-ins aren't affected.
 - Values saved before encryption existed are handed back to their owner once, encrypted in their browser, and then wiped from the database. To wipe any left over from people who haven't signed in since: `python manage.py purge_plaintext_money` (those people re-enter their money details).
 
-Use **Money** in the header to view today's spending plan, set the daily allowance, and add or take a chosen amount from the buffer. **Undo** reverses up to ten recent check-in, plan, settings, and money changes until you sign out or reload the app.
+Use **Expenses** to record today's purchases and edit yesterday's list (up to 30 entries per day; item details are kept for today and yesterday only), and **Money** in the header to set the daily allowance and add or take a chosen amount from the buffer. On an account, itemised expenses, including their notes, are encrypted with the other money details before they are sent to the server. **Undo** reverses up to ten recent check-in, plan, settings, and money changes until you sign out or reload the app.
 
 Check-ins (energy, pain, focus) are stored normally so the app can reflect the person's patterns, and the admin can see them.
 
@@ -156,9 +156,10 @@ Check-ins (energy, pain, focus) are stored normally so the app can reflect the p
 
 - **Reading text** uses Atkinson Hyperlegible, a typeface designed by the Braille Institute for readers with low vision; headings use Bricolage Grotesque. Digits use the device's own font. Change fonts in `frontend/index.html` and colours at the top of `frontend/css/styles.css`.
 - **Check-in tiles** show an icon, the level and a few plain words for energy, pain and focus. They're set up in `LEVEL_UI` in `frontend/js/app.js`.
-- **On phones**, the four sections move to a bottom bar within thumb reach.
+- **On phones**, the five tabs move to a bottom bar within thumb reach.
 - **First-time guide:** right after creating an account, a short guided tour spotlights each part of the app with an arrow and a sentence, moves across Check-in, Patterns and Week plan using Maya's demo data, and ends with what the app gives you. The **Guide** button in the header replays it anytime, including for visitors without an account. Steps are in `TOUR` in `app.js`. It works with the keyboard (Tab, Enter, Esc) and respects reduced-motion settings.
 - **Gentle suggestions:** an optional setting, off by default, can show small everyday ideas on low-energy days. Suggestions can be dismissed for the local day and are not medical advice.
+- The tabs are **Check-in, Patterns, Week plan, Money and Expenses**. In Maya's demo the Expenses tab is hidden.
 
 ## Maya's demo
 

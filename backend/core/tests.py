@@ -312,6 +312,41 @@ class PrivateMoneyTests(ApiTestCase):
         self.assertNotIn("spent", r.json())
         self.assertEqual(Profile.objects.get(user__username="spending").money_box, "")
 
+    def test_plain_expense_fields_are_not_stored_or_returned(self):
+        from core.models import Profile
+        self.register("plainexpenses")
+        for key in ("spent", "expenses", "items"):
+            r = self.put("/api/settings/", {key: {"2026-01-01": [{"amount": 400, "note": "Private note"}]}})
+            self.assertEqual(r.status_code, 200)
+            self.assertNotIn(key, r.json())
+            self.assertNotIn("Private note", r.content.decode())
+        self.assertEqual(Profile.objects.get(user__username="plainexpenses").money_box, "")
+
+    def test_worst_case_encrypted_expense_box_fits_and_is_accepted(self):
+        import base64
+        import json
+        from core.views import MAX_MONEY_BOX_CHARS
+        from datetime import timedelta
+
+        self.register("manyexpenses")
+        today = timezone.localdate()
+        expenses = [{"id": "x" * 36, "amount": 100_000_000, "note": "n" * 40} for _ in range(30)]
+        payload = {
+            "dailyEarn": 100_000_000, "billsGoal": 100_000_000, "buffer": 100_000_000,
+            "dailyBudget": 100_000_000,
+            "spent": {(today - timedelta(days=i)).isoformat(): 100_000_000 for i in range(14)},
+            "items": {
+                (today - timedelta(days=1)).isoformat(): expenses,
+                today.isoformat(): expenses,
+            },
+        }
+        plaintext = json.dumps(payload, separators=(",", ":")).encode()
+        box = "v1." + base64.b64encode(b"\0" * 12).decode() + "." + base64.b64encode(b"\0" * (len(plaintext) + 16)).decode()
+        self.assertLessEqual(len(box), MAX_MONEY_BOX_CHARS)
+        r = self.put("/api/settings/", {"moneyBox": box})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["moneyBox"], box)
+
     def test_old_readable_values_go_back_to_their_owner_once_then_are_wiped(self):
         from django.contrib.auth.models import User
         from core.models import get_profile
