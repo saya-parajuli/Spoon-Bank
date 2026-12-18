@@ -47,7 +47,7 @@ function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add
 
 /* ---------- state ---------- */
 const LKEY = 'spoonbank:v1';
-const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, buffer:0, overrides:{}, sample:false, updatedAt:0});
+const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, buffer:0, dailyBudget:0, spent:{}, overrides:{}, sample:false, updatedAt:0});
 let state = { checkins:{}, settings: defaultSettings() };
 function cleanCheckin(o){
   if (!o || typeof o !== 'object') return null;
@@ -62,7 +62,7 @@ function cleanSettings(o){
   const num = (v, def) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : def; };
   const ov = {};
   if (o.overrides && typeof o.overrides === 'object') for (const k in o.overrides){ if (/^\d{4}-\d{2}-\d{2}$/.test(k) && ['work','light','rest'].includes(o.overrides[k])) ov[k] = o.overrides[k]; }
-  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), overrides: ov, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
+  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), dailyBudget: num(o.dailyBudget, 0), spent: cleanSpent(o.spent), overrides: ov, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
 }
 function loadLocal(){
   try{
@@ -184,11 +184,11 @@ async function loadAccountData(){
 }
 async function apiPutSettings(){
   if (!MONEY.key){ MONEY.locked = true; render(); return; }
-  const { dailyEarn, billsGoal, buffer, ...rest } = state.settings;
+  const { dailyEarn, billsGoal, buffer, dailyBudget, spent, ...rest } = state.settings;
   try{
-    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, buffer }) };
+    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, buffer, dailyBudget, spent }) };
     const s = await api('/api/settings/?' + tq(), { method:'PUT', body });
-    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, buffer };
+    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, buffer, dailyBudget, spent };
     MONEY.box = s.moneyBox || ''; setSync('server');
   }catch(e){ toast(e.message); setSync('error'); }
 }
@@ -343,6 +343,8 @@ function setMoney(m){
   state.settings.dailyEarn = num(m && m.dailyEarn, d.dailyEarn);
   state.settings.billsGoal = num(m && m.billsGoal, d.billsGoal);
   state.settings.buffer = num(m && m.buffer, 0);
+  state.settings.dailyBudget = num(m && m.dailyBudget, 0);
+  state.settings.spent = cleanSpent(m && m.spent);
 }
 // Open the money details with this browser's key. Returns false if the password is needed first.
 async function unlockMoney(){
@@ -411,6 +413,75 @@ function applyMoney(P, st){
     else bal += x.save;
   }
   return { ...P, days, needed, gap, capped, planned: days.reduce((s, x) => s + x.save, 0) };
+}
+
+/* ---------- daily spending plan ----------
+   Yesterday's spending is asked once, on the first visit of a new day. Over- or under-spending is
+   spread over the next 3 days (so one bad day doesn't wreck tomorrow), and today's budget is split
+   into afternoon and evening. The log lives inside the encrypted money box: the server never sees it. */
+const SPEND = { days: 3, maxExtra: 0.5, maxCut: 0.6, keep: 14, split: { afternoon: 0.55, evening: 0.45 } };
+const dailyAllowance = st => st.dailyBudget > 0 ? st.dailyBudget : Math.round((st.billsGoal || 0) / 30);
+function trimSpent(m){ const o = {}; Object.keys(m).sort().slice(-SPEND.keep).forEach(k => o[k] = m[k]); return o; }
+function cleanSpent(o){ // { 'YYYY-MM-DD': amount, or null when the person skipped that day }
+  const out = {};
+  if (o && typeof o === 'object') for (const k in o){
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) continue;
+    if (o[k] === null){ out[k] = null; continue; }
+    const x = Number(o[k]);
+    if (Number.isFinite(x) && x >= 0 && x <= 1e8) out[k] = Math.round(x);
+  }
+  return trimSpent(out);
+}
+function spendingPlan(st, today){
+  const A = dailyAllowance(st);
+  if (!(A > 0)) return null;
+  let diff = 0;
+  for (let i = 1; i <= SPEND.days; i++){
+    const v = st.spent[addDays(today, -i)];
+    if (typeof v === 'number') diff += A - v; // skipped or unanswered days count as exactly on budget
+  }
+  const adjust = Math.round(clamp(diff / SPEND.days, -SPEND.maxCut * A, SPEND.maxExtra * A));
+  const budget = A + adjust;
+  const afternoon = Math.round(budget * SPEND.split.afternoon / 10) * 10;
+  return { allowance: A, adjust, budget, afternoon, evening: budget - afternoon };
+}
+async function logSpent(day, amount){ // amount: a number, or null for "skip"
+  state.settings.spent[day] = amount;
+  state.settings.spent = trimSpent(state.settings.spent);
+  spendPrompt._val = '';
+  await saveSettings(); await refresh();
+}
+function spendPrompt(){
+  if (DEMO || (API.on && !API.user)) return null;
+  const st = state.settings, t = todayKey(), y = addDays(t, -1);
+  if (!(dailyAllowance(st) > 0) || y in st.spent) return null;
+  const first = Object.keys(state.checkins).sort()[0];
+  if (!first || first > y) return null; // brand-new users aren't asked about days before they started
+  const input = h('input',{id:'spendIn', type:'number', min:'0', step:'10', inputmode:'numeric', 'aria-label':'Amount spent in NPR', value: spendPrompt._val || '',
+    oninput: e => { spendPrompt._val = e.target.value; }});
+  return h('div',{class:'card'},
+    h('h2',{style:'margin:0 0 4px'}, 'How much did you spend on ' + WD_LONG[wdOf(y)] + '?'),
+    h('p',{style:'margin:0 0 12px;color:var(--ink-soft)'}, 'Your best guess is fine. It sets today’s budget for the afternoon and evening.'),
+    h('div',{class:'field'}, h('label',{for:'spendIn'}, 'Spent (NPR)'), input),
+    h('div',{class:'row'},
+      h('button',{class:'btn primary', type:'button', onclick: () => {
+        const v = Number(spendPrompt._val);
+        if (spendPrompt._val === '' || spendPrompt._val == null || !Number.isFinite(v) || v < 0){ toast('Enter an amount, or tap Skip.'); return; }
+        logSpent(y, Math.round(v));
+      }}, 'Save'),
+      h('button',{class:'btn', type:'button', onclick: () => logSpent(y, 0)}, 'I spent nothing'),
+      h('button',{class:'linkbtn', type:'button', onclick: () => logSpent(y, null)}, 'Skip')));
+}
+function budgetCard(){
+  if (DEMO || (API.on && !API.user)) return null;
+  const P = spendingPlan(state.settings, todayKey());
+  if (!P) return null;
+  const adj = P.adjust === 0 ? 'on track' : (P.adjust > 0 ? '+ ' : '− ') + npr(Math.abs(P.adjust)) + ' from recent days';
+  return h('div',{class:'card'},
+    h('h3',{style:'margin:0 0 6px'}, 'Today’s spending plan'),
+    h('p',{class:'amt', style:'margin:0'}, npr(P.budget), h('span',{class:'of'}, ' today (' + adj + ')')),
+    h('p',{style:'margin:8px 0 0'}, 'Afternoon ' + npr(P.afternoon) + ' · Evening ' + npr(P.evening)),
+    state.settings.dailyBudget > 0 ? null : h('p',{style:'margin:8px 0 0;font-size:.9rem;color:var(--muted)'}, 'Based on your monthly bills ÷ 30. Set a daily spending allowance in Settings.'));
 }
 
 /* ---------- forecasting ---------- */
@@ -683,6 +754,8 @@ function renderCheckin(){
   return [
     h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 1 of 3'), h('h1',null, name ? 'How are you today, ' + name + '?' : 'How are you today?'), h('p',{class:'lede'}, 'Tap one option in each row, or say it in words. About ten seconds.'))),
     emailBanner(),
+    spendPrompt(),
+    budgetCard(),
     feedbackBanner(),
     sampleBanner(),
     h('div',{class:'grid-checkin'}, form, h('div',null, tcard, recent))
@@ -1187,7 +1260,7 @@ function openSettings(){
     : (DEMO ? 'These are Maya’s example numbers.' : 'Saved only on this device.');
   $('#loadSample').textContent = DEMO ? 'Exit Maya’s demo' : 'Preview Maya’s demo';
   const st = state.settings;
-  $('#sName').value = st.name; $('#sEarn').value = st.dailyEarn; $('#sGoal').value = st.billsGoal; $('#sBuf').value = st.buffer;
+  $('#sName').value = st.name; $('#sEarn').value = st.dailyEarn; $('#sGoal').value = st.billsGoal; $('#sBuf').value = st.buffer; $('#sBudget').value = st.dailyBudget || '';
   $('#confirmClear').hidden = true;
   $('#emailField').hidden = !(API.on && API.user); $('#sEmail').value = st.email || '';
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open','');
@@ -1200,7 +1273,7 @@ $('#saveSettings').addEventListener('click', async () => {
   const st = state.settings;
   st.name = $('#sName').value.trim().slice(0,40);
   if (API.on && API.user) st.email = $('#sEmail').value.trim();
-  st.dailyEarn = num('#sEarn', st.dailyEarn); st.billsGoal = num('#sGoal', st.billsGoal); st.buffer = num('#sBuf', st.buffer);
+  st.dailyEarn = num('#sEarn', st.dailyEarn); st.billsGoal = num('#sGoal', st.billsGoal); st.buffer = num('#sBuf', st.buffer); st.dailyBudget = num('#sBudget', st.dailyBudget);
   closeSettings(); await saveSettings(); toast('Settings saved'); await refresh();
 });
 $('#loadSample').addEventListener('click', () => DEMO ? exitDemo() : enterDemo());
