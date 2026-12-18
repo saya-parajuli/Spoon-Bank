@@ -410,7 +410,22 @@ function applyMoney(P, st){
     if (x.type === 'rest'){ x.covered = bal >= earn; x.short = Math.max(0, earn - bal); bal = Math.max(0, bal - earn); }
     else bal += x.save;
   }
-  return { ...P, days, needed, gap, capped, planned: days.reduce((s, x) => s + x.save, 0) };
+  const opt = addMoneyOptions(days, st);
+  return { ...P, days, needed, gap, capped, planned: days.reduce((s, x) => s + x.save, 0), shortDays: opt.shortDays, shortTotal: opt.shortTotal };
+}
+
+// A planned rest day the buffer cannot cover gets an option, never a forced change.
+function addMoneyOptions(days, st){
+  let shortDays = 0, shortTotal = 0;
+  for (const x of days){
+    x.option = null;
+    if (x.type === 'rest' && x.short > 0){
+      shortDays++; shortTotal += x.short;
+      x.option = { type: 'light', amount: x.short };
+      x.why = (x.why || []).concat('Your buffer is ' + npr(x.short) + ' short for this rest day. You can keep the rest, or switch to light work to earn some of it.');
+    }
+  }
+  return { shortDays, shortTotal };
 }
 
 /* ---------- forecasting ---------- */
@@ -523,7 +538,8 @@ function plan(){
   }
   const counts = { work:0, light:0, rest:0 };
   types.forEach(d => counts[d.type]++);
-  return { days:types, needed, gap, capped, planned: types.reduce((s,d)=>s+d.save,0), counts };
+  const opt = addMoneyOptions(types, st);
+  return { days:types, needed, gap, capped, planned: types.reduce((s,d)=>s+d.save,0), counts, shortDays: opt.shortDays, shortTotal: opt.shortTotal };
 }
 
 /* ---------- graphics ---------- */
