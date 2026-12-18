@@ -1,6 +1,6 @@
 # Spoon Bank
 
-Money that plans around your energy. A daily check-in (tap, type or speak), a 3-day energy forecast from a machine-learning model, a week planner that balances work, planned rest and a hard-day savings buffer, and a daily spending plan.
+Spoon Bank helps you notice your own patterns, and you stay in control. A daily check-in (tap, type or speak), a three-day view of possible energy patterns with ranges and confidence labels, week suggestions you can change, a hard-day savings buffer, and a daily spending plan.
 
 ## Project layout
 
@@ -15,7 +15,7 @@ backend/             Django server + API + machine learning
   accounts/          sign up, sign in, sign out, password reset by email
   core/              check-ins, settings, API endpoints, sentence reading
   ml/                features, simulated users, training, forecaster, planner
-    config.py        numbers that shape the score, forecast and planner
+    config.py        numbers that shape the score, pattern guide and planner
   requirements.txt
   .env.example
 ```
@@ -63,29 +63,18 @@ Optional extras:
 - `python manage.py createsuperuser`, then visit `/admin` to see accounts and check-ins.
 - Put an `ANTHROPIC_API_KEY` in `backend/.env` so Claude reads typed or spoken check-ins, including Romanized Nepali. Without it, keyword matching is used. The key stays on the server and is never sent to the browser.
 
-## How the machine learning works
+## How the pattern guide works
 
-**Forecasting** (`ml/features.py`, `ml/training.py`, `ml/forecaster.py`)
+**Pattern estimates** (`ml/features.py`, `ml/training.py`, `ml/forecaster.py`)
 
-- Each prediction uses about 20 features from a person's own history: the last 7 days, short and long averages, how up-and-down they've been, streaks of strong or low days, days since a low day, their usual shift on the target weekday, and how they usually change after two strong days in a row. Everything is measured relative to the person's own level, so one model works for people with very different baselines.
-- Three gradient-boosted models (scikit-learn `HistGradientBoostingRegressor`, quantile loss) predict the 10th, 50th and 90th percentile for 1–7 days ahead. The middle one is the best guess, and the outer two form an 80% range.
-- The range is calibrated on a held-out group of people (conformalized quantile regression), so “80%” really means about 80%.
-- The range turns into chances of a low, medium or high day, which the planner uses.
-- Until you train, the server uses simple pattern rules instead, and the app says so.
+- The model looks at features from a person's own check-ins, such as recent averages, weekday patterns and changes after several higher-energy days. It uses those patterns to produce a central estimate and a range for the next few days.
+- The default model training mix is mostly simulated data. Its ranges and estimates are a guide, not a promise; real-world performance has not been established. The app shows the range, number of check-ins used and an existing confidence label so uncertainty stays visible.
+- The week planner uses these rough estimates to offer suggestions for work, light activity or rest. You stay in control and can change any day.
+- Until a model is trained on the server, the app uses simple rules based on check-ins.
 
-**Training data, honestly:** there isn't a public dataset of daily energy check-ins, so `ml/synthetic.py` simulates 400 people with their own baselines, weekly rhythms, crashes after pushing hard, flares and missed check-ins. These are **simulated people, not real patients**. Every real account with 14 or more check-ins is added automatically when you retrain. Maya's demo is never stored, so it can't end up in training data. Once you have enough real users, run `python manage.py train_forecaster --real-only`.
+**Training data:** there isn't a public dataset of daily energy check-ins, so `ml/synthetic.py` simulates histories with different baselines, weekday patterns, high and low periods, and missed check-ins. By default, every real account with 14 or more check-ins is added alongside simulated users when you retrain; Maya's demo, whose energy varies from day to day, is never stored. Evaluations use simulated data only and do not establish real-world performance. Retrain with `python manage.py train_forecaster --real-only` to exclude simulated histories; in that case, the model is trained only on eligible real check-ins.
 
-Training reports accuracy on people the model never saw. A recent run:
-
-| | Average error (spoons) |
-| --- | --- |
-| Spoon Bank model | 1.21 |
-| Guess the person's usual level | 1.39 |
-| Guess the same as yesterday | 1.72 |
-
-On simulated test people, its 80% range held the true value 80% of the time. This has not been checked on real users. Retrain whenever you like: the server picks up the new model automatically.
-
-**Planning** (`ml/planner.py`): the planner scores every possible week (3 choices × 7 days = 2,187 plans) using the forecast's chances and the value table in `ml/config.py`. Working on a day that turns out low is costly, and resting on a low day helps. It keeps the best plan with no more than two work days in a row. Savings are sized from the expected number of hard days. Every day shows its reasons, and you can change any day.
+**Planning** (`ml/planner.py`): the planner compares possible weeks (3 choices × 7 days = 2,187 combinations) using rough pattern estimates and the value table in `ml/config.py`. It offers one option while respecting the pacing rule, but it does not decide what you should do. Savings are sized from possible hard days. Each day shows the reasoning and has a visible Change control.
 
 ## API
 
@@ -104,10 +93,10 @@ All endpoints except sign-in need a signed-in session. Each user only ever sees 
 | GET / DELETE | `/api/checkins/` | All check-ins / delete everything |
 | PUT / DELETE | `/api/checkins/<YYYY-MM-DD>/` | Save or remove one day `{energy, pain, focus}` (1–3) |
 | GET / POST | `/api/demo/` | Maya's demo, built in memory. Needs no account and never saves anything. POST can add a demo check-in, re-planned days and a buffer |
-| GET | `/api/forecast/?days=3` | Forecast with ranges and chances |
+| GET | `/api/forecast/?days=3` | Three-day estimates with ranges and confidence labels |
 | GET | `/api/plan/` | 7-day plan with savings |
 | POST | `/api/parse/` | Read a sentence into levels `{text}` |
-| GET | `/api/model/` | Which model is in use and its accuracy |
+| GET | `/api/model/` | Model method and offline-evaluation metadata (not real-world accuracy) |
 
 With `DJANGO_DEBUG=true` you can open these in the browser to explore them.
 
@@ -146,7 +135,7 @@ node frontend/js/spending.test.js
 
 ## Running the app without the backend
 
-Open `frontend/index.html` with VS Code's Live Server extension. The app notices there's no server and works on its own: data stays in that browser and the forecast uses simple pattern rules.
+Open `frontend/index.html` with VS Code's Live Server extension. The app notices there's no server and works on its own: data stays in that browser and the pattern guide uses simple rules.
 
 ## Privacy: money details only the user can read
 
@@ -161,18 +150,20 @@ Daily earnings, the rent and bills goal, the daily spending allowance, the last 
 
 Use **Expenses** to record today's purchases and edit yesterday's list (up to 30 entries per day; item details are kept for today and yesterday only), and **Money** in the header to set the daily allowance and add or take a chosen amount from the buffer. On an account, itemised expenses, including their notes, are encrypted with the other money details before they are sent to the server. **Undo** reverses up to ten recent check-in, plan, settings, and money changes until you sign out or reload the app.
 
-Check-ins (energy, pain, focus) are stored normally so the forecast can learn from them, and the admin can see them.
+Check-ins (energy, pain, focus) are stored normally so the app can reflect the person's patterns, and the admin can see them.
 
 ## Design and first-time guide
 
 - **Reading text** uses Atkinson Hyperlegible, a typeface designed by the Braille Institute for readers with low vision; headings use Bricolage Grotesque. Digits use the device's own font. Change fonts in `frontend/index.html` and colours at the top of `frontend/css/styles.css`.
 - **Check-in tiles** show an icon, the level and a few plain words for energy, pain and focus. They're set up in `LEVEL_UI` in `frontend/js/app.js`.
-- **On phones**, the four tabs move to a bottom bar within thumb reach.
-- **First-time guide:** right after creating an account, a short guided tour spotlights each part of the app with an arrow and a sentence, moves across Check-in, Forecast and Week plan using Maya's demo data, and ends with what the app gives you. The **Guide** button in the header replays it anytime, including for visitors without an account. Steps are in `TOUR` in `app.js`. It works with the keyboard (Tab, Enter, Esc) and respects reduced-motion settings.
+- **On phones**, the five tabs move to a bottom bar within thumb reach.
+- **First-time guide:** right after creating an account, a short guided tour spotlights each part of the app with an arrow and a sentence, moves across Check-in, Patterns and Week plan using Maya's demo data, and ends with what the app gives you. The **Guide** button in the header replays it anytime, including for visitors without an account. Steps are in `TOUR` in `app.js`. It works with the keyboard (Tab, Enter, Esc) and respects reduced-motion settings.
+- **Gentle suggestions:** an optional setting, off by default, can show small everyday ideas on low-energy days. Suggestions can be dismissed for the local day and are not medical advice.
+- The tabs are **Check-in, Patterns, Week plan, Money and Expenses**. In Maya's demo the Expenses tab is hidden.
 
 ## Maya's demo
 
-**Settings → Preview Maya's demo** (or **Just looking? Try Maya's demo** on the sign-in screen) shows four weeks of check-ins from Maya, a freelancer whose energy crashes after strong days. It's built fresh each time and **never saved**: a person's own check-ins and settings are set aside untouched and come back when they press **Exit demo**. Visitors can try it without an account.
+**Settings → Preview Maya's demo** (or **Just looking? Try Maya's demo** on the sign-in screen) shows four weeks of check-ins from Maya, a freelancer whose energy varies from day to day. It's built fresh each time and **never saved**: a person's own check-ins and settings are set aside untouched and come back when they press **Exit demo**. Visitors can try it without an account.
 
 Older versions had a "Load Maya's sample weeks" button that replaced an account's data. To clean up an account it affected: `/admin` → **Profiles**, tick the account, and choose **Remove Maya's sample check-ins from selected accounts** from the Action menu. It removes only Maya's check-ins (they were all saved in one go) and keeps the person's real ones.
 
@@ -181,7 +172,7 @@ Older versions had a "Load Maya's sample weeks" button that replaced an account'
 Signed-in users see a **💬 Feedback** button, and after 3 check-ins a gentle prompt. The form asks five quick questions (1–5 ratings and multiple choice), plus optional comments and permission to quote them anonymously. Each answer also records how many check-ins the person had made, so you can show feedback came from real use.
 
 - **See answers:** `/admin` → **Feedbacks**. Tick rows and choose **Download selected as a spreadsheet (CSV)** to open them in Excel.
-- **Summary for your slides:** `python manage.py feedback_report` prints average ratings, the share who said the forecast matched their days, quotable comments, and what people found hard.
+- **Summary for your slides:** `python manage.py feedback_report` prints average ratings, the share who said the pattern suggestions fit their days, quotable comments, and what people found hard.
 
 On Render, run `feedback_report` from the service's **Shell** tab (paid plans), or use the admin export on the free plan.
 

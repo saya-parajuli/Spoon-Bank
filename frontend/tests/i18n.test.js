@@ -19,6 +19,9 @@ const KEEP = /Spoon Bank|NVDA|TalkBack|VoiceOver|Google|Claude|Anthropic|gradien
 const stillEnglish = s => /[A-Za-z]{2,}/.test(s.replace(KEEP, ''));
 
 const MESSAGES = [
+  'Change to light', 'Change to rest', 'Change to work', '4 work days, 3 light days, 0 rest days',
+  'After two high-energy days, your pattern is still unclear; this could be one to pace gently.',
+  'remaining from NPR 120 today (on track)', 'remaining from NPR 800 today (+ NPR 67 from recent days)', 'remaining from NPR 800 today (− NPR 1,050 from recent days)',
   // sentences that only appear in particular situations
   'Voice isn’t available here. Type instead, or tap the buttons.', 'Voice needs your permission. Press the button again to allow it.',
   'Voice didn’t start. Try again in a moment, or type instead.', '■ Stop listening', 'Type or say how you feel first.',
@@ -31,16 +34,31 @@ const MESSAGES = [
   'Added NPR 500 to your buffer', 'Took NPR 2,000 from your buffer', 'There is no money in the buffer to take.',
   'Undid buffer balance', 'Undid yesterday’s spending', 'Could not undo: Your settings could not be restored.', 'Undo last change: week plan',
   'How much did you spend on Thursday?', 'today (+ NPR 200 from recent days)', 'today (− NPR 1,050 from recent days)', 'today (on track)',
-  'Short NPR 3,400 for this week’s expected hard days. The plan below closes it.', 'This week can’t fully cover the gap. Keep commitments light.',
-  'Buffer short NPR 600', 'Save NPR 400', 'Planned rest', '18% chance of a low day, so rest is planned and doesn’t cost a client.',
-  'You changed this from “Light work”.', 'Change to work, Sunday', 'Switch to light work, Monday', 'Third strong day in a row: we pace it to avoid a crash.',
-  'After two strong days in a row, you’ve usually dropped about 4 spoons.', 'Two strong days in a row often lead to a dip, so we expect a little lower.',
-  'Wednesdays usually run lower for you.', 'Only 3 check-ins so far. The forecast sharpens as you add more.', 'Based on 1 check-in.',
-  'This is harder to predict, so we plan a buffer.', 'Uncertain, so we plan a buffer', 'Likely low', 'Low · 2/10 spoons',
-  'A low-spoon day. Rest is the plan, and your buffer is here for exactly this.',
+  'Buffer is short by NPR 3,400 against the possible hard-day amount. You can adjust the plan or buffer.',
+  'Buffer short NPR 600', 'Save NPR 400', 'Rest', 'The app’s rough pattern estimate for a lower-energy day is about 18%.',
+  'You changed this from “Light”.', 'Change to work, Sunday', 'Switch to light work, Monday',
+  'After several higher-energy days, a lighter option might leave room to adjust.',
+  'Your check-ins after two high-energy days have been about 4 spoons lower, on average.',
+  'Your past check-ins have tended to be lower on Wednesdays.', 'Based on 3 check-ins so far. More check-ins can help show your patterns.',
+  'Based on 1 check-in.',
+  'The range is wide, so this is a rough guess.', 'The range is wide, so this is a rough guide.',
+  'Based on your check-ins, today might be a higher-energy day.',
+  'Based on your check-ins, this might be around 6 spoons (range 4 to 8). This is a guess, not a promise.',
+  'Pattern estimate: 5 of 10 spoons, which might be higher energy.',
+  'The app’s rough pattern estimate for a higher-energy day is about 70%. Paid work is one option.',
+  'The app’s rough pattern estimate for a lower-energy day is about 20%. Rest or lighter commitments are options.',
+  'Compared 343 possible week combinations', 'Suggested: work', 'You chose: light', 'Pattern guess: 4/10',
+  'A lower-commitment day is one option; choose what works for you.',
+  'You checked in with low energy. Rest is one option; you know what fits.',
   'Filled in energy (understood by Claude). Tap to set pain and focus.', 'Filled in energy, pain, focus. Check it, then save.',
-  'No machine-learning model has been trained on the server yet, so this uses pattern rules. Run “python manage.py train_forecaster” to switch to the model.',
-  'It was trained on 3 real and 300 simulated people. On simulated people it had never seen, it was off by 1.2 spoons on average, versus 1.3 for simply guessing their usual level, and its 80% range held the true value 80% of the time.',
+  'This is a guide, not a promise. It helps notice patterns in your own check-ins, and you stay in control.',
+  'The model was trained mostly on simulated data. Real-world performance has not been established. This guidance is not medical advice.',
+  'The model was trained mostly on real check-in histories. Real-world performance has not been established. This guidance is not medical advice.',
+  'The model was trained on a mix of simulated and real check-in histories. Real-world performance has not been established. This guidance is not medical advice.',
+  'Spoon Bank\'s pattern guidance is a guide, not a promise or medical advice. When a trained model is available, its default training mix is mostly simulated data; real-world performance has not been established. Your check-ins help the app notice your own patterns over time.',
+  'As you add check-ins, the app can reflect more of your own patterns.',
+  'This view uses simple rules based on your check-ins, not a trained model. It is a rough guide, not a promise or medical advice.',
+  'Each estimate shows a range, how many check-ins it is based on, and a confidence label. A wider range means more uncertainty.',
   'Your money details were saved with an older password, so they can’t be opened. Please enter them again in Money.',
   'Your account was deleted.', 'You haven’t logged yesterday’s spending yet.', 'Open Money', 'Your money details',
   'Expenses', 'Log spending as it happens. Entries are saved privately on this device or inside your encrypted account data.',
@@ -54,9 +72,16 @@ const MESSAGES = [
   'Using a Hindi voice, because this device has no Nepali voice.', 'Reading aloud isn’t available in this browser.',
   'This device has no Nepali voice, so reading may sound wrong. You can add one in your device’s text-to-speech settings.', 'Voice: Google हिन्दी',
   'The 🔊 button reads the current screen aloud. If you use a screen reader such as NVDA, TalkBack or VoiceOver, you don’t need it: the app works with your screen reader directly.', 'You haven’t logged yesterday’s spending yet.', 'Open Money', 'Your money details',
-  'Hard-day savings buffer: NPR 1,500 · covers 1 hard day', 'Money – Spoon Bank', 'Money (demo) – Spoon Bank',
+  'Hard-day savings buffer: NPR 1,500 · covers 1 hard day', 'Money – Spoon Bank', 'Money (demo) – Spoon Bank', 'Patterns – Spoon Bank',
   'Expenses – Spoon Bank', 'Expenses (demo) – Spoon Bank',
-  'In Maya’s demo you can look around Money, but amounts can’t be changed.', 'Check-in, Forecast, Week plan and Money are always here.', 'Thank you! Your feedback was sent.', 'All data cleared', 'Exit the demo first. The demo doesn’t change your data.',
+  'In Maya’s demo you can look around Money, but amounts can’t be changed.',
+  'Check-in, Patterns, Week plan, Money and Expenses are always here.',
+  'Thank you! Your feedback was sent.', 'All data cleared', 'Exit the demo first. The demo doesn’t change your data.',
+  'Show gentle suggestions on low-energy days', 'Optional everyday ideas, not a diagnosis or medical advice.',
+  'You can dismiss them for the day.', "Some ideas, ignore any that don't fit", 'Do the smallest important task only.',
+  'Move a commitment if you can.', 'Eat, drink water, or rest if that suits you.', 'Ask someone for help with one thing.',
+  'Consider spending less today if that feels useful.', 'Dismiss for today',
+  'Did the pattern suggestions fit how your days went?',
 ];
 
 test('every situational message has a Nepali version', () => {
@@ -65,9 +90,9 @@ test('every situational message has a Nepali version', () => {
 });
 
 test('numbers, days and amounts carry over correctly', () => {
-  assert.strictEqual(I18N.t('Best guess 6 spoons, likely between 4 and 8.'), 'अनुमान 6 चम्चा, सम्भवतः 4 देखि 8 बीच।');
+  assert.strictEqual(I18N.t('Based on your check-ins, this might be around 6 spoons (range 4 to 8). This is a guess, not a promise.'), 'तपाईंका चेक-इनका आधारमा यो करिब 6 चम्चा हुन सक्छ (दायरा 4 देखि 8)। यो अनुमान हो, वाचा होइन।');
   assert.strictEqual(I18N.t('Afternoon NPR 220 · Evening NPR 180'), 'दिउँसो रु. 220 · बेलुका रु. 180');
-  assert.strictEqual(I18N.t('Mondays usually run higher for you.'), 'सोमबार प्रायः तपाईंको ऊर्जा बढी हुन्छ।');
+  assert.strictEqual(I18N.t('Your past check-ins have tended to be lower on Wednesdays.'), 'बुधबारका दिनमा तपाईंका चेक-इन प्रायः कम देखिएका छन्।');
   assert.strictEqual(I18N.t('How are you today, Asha?'), 'Asha, आज कस्तो छ?');
   assert.strictEqual(I18N.t('How are you today, Maya?'), 'माया, आज कस्तो छ?');
   assert.strictEqual(I18N.t('Over by NPR 250'), 'रु. 250 बढी खर्च');

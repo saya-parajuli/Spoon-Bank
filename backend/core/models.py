@@ -23,6 +23,8 @@ class Profile(models.Model):
     legacy_bills_goal = models.PositiveIntegerField(null=True, blank=True)
     legacy_buffer = models.PositiveIntegerField(null=True, blank=True)
     overrides = models.JSONField(default=dict, blank=True)  # {"2026-12-14": "rest", ...}
+    show_gentle_suggestions = models.BooleanField(default=False)
+    gentle_suggestions_dismissed = models.DateField(null=True, blank=True)
     is_sample = models.BooleanField(default=False)  # data is Maya's demo weeks
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -84,7 +86,7 @@ class Feedback(models.Model):
     useful = models.PositiveSmallIntegerField("How useful is Spoon Bank? (1-5)", validators=SCORE)
     easy = models.PositiveSmallIntegerField("How easy is it to use? (1-5)", validators=SCORE)
     plan_helped = models.PositiveSmallIntegerField("Did the plan help pace work and rest? (1-5)", validators=SCORE)
-    forecast_matched = models.CharField("Did the forecast match your days?", max_length=8, choices=FORECAST)
+    forecast_matched = models.CharField("Did the pattern suggestions fit how your days went?", max_length=8, choices=FORECAST)
     keep_using = models.CharField("Would you keep using it?", max_length=8, choices=KEEP)
     lived_experience = models.CharField("Does your energy change a lot day to day?", max_length=8,
                                         choices=LIVED, default="skip")

@@ -81,21 +81,21 @@ def _reasons(d, k, h, state, p_low, conf, n):
     if h <= 2:
         r.append(f"Your recent check-ins average about {round(recent)} spoons.")
     else:
-        r.append(f"Further ahead, the forecast leans on your usual level of about {round(state['base'])} spoons.")
+        r.append(f"Further ahead, your check-ins suggest a usual level of about {round(state['base'])} spoons.")
     dev = state["wd_dev"][d.weekday()]
     if abs(dev) >= 0.7:
-        r.append(f"{WEEKDAYS[d.weekday()]}s usually run {'higher' if dev > 0 else 'lower'} for you.")
+        r.append(f"Your past check-ins have tended to be {'higher' if dev > 0 else 'lower'} on {WEEKDAYS[d.weekday()]}s.")
     if state["high_streak"] >= 2 and h == 1:
         if state["dip_count"] >= 2:
-            r.append(f"After two strong days in a row, you’ve usually dropped about {max(1, round(-state['dip']))} spoons.")
+            r.append(f"Your check-ins after two high-energy days have been about {max(1, round(-state['dip']))} spoons lower, on average.")
         else:
-            r.append("Two strong days in a row often lead to a dip, so we expect a little lower.")
+            r.append("After two high-energy days, your pattern is still unclear; this could be one to pace gently.")
     if p_low >= 0.15:
-        r.append(f"Chance of a low day: {round(p_low * 100)}%.")
+        r.append(f"The app’s rough pattern estimate for a lower-energy day is about {round(p_low * 100)}%.")
     if conf == "uncertain":
-        r.append("This is harder to predict, so we plan a buffer.")
+        r.append("The range is wide, so this is a rough guess.")
     if n < 7:
-        r.append(f"Only {n} check-in{'s' if n != 1 else ''} so far. The forecast sharpens as you add more.")
+        r.append(f"Based on {n} check-in{'s' if n != 1 else ''} so far. More check-ins can help show your patterns.")
     return r
 
 

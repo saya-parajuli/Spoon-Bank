@@ -187,6 +187,31 @@ class FeedbackTests(ApiTestCase):
         self.assertIn("Wednesday rest day", out.getvalue())
 
 
+class GentleSuggestionSettingsTests(ApiTestCase):
+    def test_opt_in_and_daily_dismissal_are_non_money_settings(self):
+        from core.models import Profile
+
+        self.register("gentle")
+        initial = self.client.get("/api/settings/").json()
+        self.assertIs(initial["showGentleSuggestions"], False)
+        self.assertIsNone(initial["gentleSuggestionsDismissed"])
+
+        saved = self.put("/api/settings/", {
+            "showGentleSuggestions": True,
+            "gentleSuggestionsDismissed": "2026-03-08",
+        })
+        self.assertEqual(saved.status_code, 200)
+        self.assertIs(saved.json()["showGentleSuggestions"], True)
+        self.assertEqual(saved.json()["gentleSuggestionsDismissed"], "2026-03-08")
+        profile = Profile.objects.get(user__username="gentle")
+        self.assertTrue(profile.show_gentle_suggestions)
+        self.assertEqual(profile.gentle_suggestions_dismissed.isoformat(), "2026-03-08")
+        self.assertEqual(profile.money_box, "")
+
+        invalid = self.put("/api/settings/", {"showGentleSuggestions": "true"})
+        self.assertEqual(invalid.status_code, 400)
+
+
 class BrevoBackendTests(TestCase):
     def test_sends_html_and_text_through_brevo_api(self):
         from unittest import mock

@@ -23,6 +23,7 @@ function h(tag, attrs, ...kids){
 const LV = ['low','medium','high'];
 const LVL_NAME = {low:'Low',medium:'Medium',high:'High'};
 const Spending = window.Spending;
+const GentleSuggestions = window.GentleSuggestions;
 const clamp = (x,a,b) => Math.max(a, Math.min(b, x));
 const mean = a => a.length ? a.reduce((s,x)=>s+x,0)/a.length : 0;
 const sd = a => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(a.reduce((s,x)=>s+(x-m)*(x-m),0)/(a.length-1)); };
@@ -49,7 +50,7 @@ function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add
 
 /* ---------- state ---------- */
 const LKEY = 'spoonbank:v1';
-const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, buffer:0, dailyBudget:0, spent:{}, items:{}, overrides:{}, sample:false, updatedAt:0});
+const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, buffer:0, dailyBudget:0, spent:{}, items:{}, overrides:{}, showGentleSuggestions:GentleSuggestions.DEFAULT_ENABLED, gentleSuggestionsDismissed:'', sample:false, updatedAt:0});
 let state = { checkins:{}, settings: defaultSettings() };
 const undoStack = [];
 let undoBusy = false;
@@ -72,7 +73,9 @@ function cleanSettings(o){
   const num = (v, def) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : def; };
   const ov = {};
   if (o.overrides && typeof o.overrides === 'object') for (const k in o.overrides){ if (/^\d{4}-\d{2}-\d{2}$/.test(k) && ['work','light','rest'].includes(o.overrides[k])) ov[k] = o.overrides[k]; }
-  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), dailyBudget: num(o.dailyBudget, 0), spent: cleanSpent(o.spent), items: cleanItems(o.items), overrides: ov, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
+  const dismissed = typeof o.gentleSuggestionsDismissed === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.gentleSuggestionsDismissed)
+    ? o.gentleSuggestionsDismissed : '';
+  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), dailyBudget: num(o.dailyBudget, 0), spent: cleanSpent(o.spent), items: cleanItems(o.items), overrides: ov, showGentleSuggestions: o.showGentleSuggestions === true, gentleSuggestionsDismissed: dismissed, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
 }
 function loadLocal(){
   try{
@@ -246,7 +249,7 @@ function renderAuth(){
   const switchTo = m => { renderAuth._mode = m; renderAuth._err = ''; renderAuth._msg = ''; render(); };
   const field = (id, label, attrs, hint) => h('div',{class:'field'}, h('label',{for:id}, label), h('input',{id, ...attrs}), hint ? h('small',null,hint) : null);
   const TEXT = {
-    signin: ['Sign in', 'Your check-ins, forecast and plan are saved to your account.', 'Sign in'],
+    signin: ['Sign in', 'Your check-ins, patterns and plan are saved to your account.', 'Sign in'],
     signup: ['Create your account', 'Pick a username, add your email, and choose a password of at least 8 characters.', 'Create account'],
     forgot: ['Forgot your password?', 'Enter your username or email, and we’ll email you a link to choose a new password.', 'Send reset link'],
     reset:  ['Choose a new password', 'At least 8 characters. You’ll be signed in straight after.', 'Save new password']
@@ -529,7 +532,7 @@ function budgetCard(){
   const { plan:P } = live;
   const adj = P.adjust === 0 ? 'on track' : (P.adjust > 0 ? '+ ' : '− ') + npr(Math.abs(P.adjust)) + ' from recent days';
   return h('div',{class:'card'},
-    h('h3',{style:'margin:0 0 6px'}, 'Today’s spending plan'),
+    h('h2',{class:'cardtitle'}, 'Today’s spending plan'),
     h('p',{class:'amt', style:'margin:0'}, remainingLabel(live.remaining), h('span',{class:'of'}, ' remaining from ' + npr(P.budget) + ' today (' + adj + ')')),
     h('p',{style:'margin:8px 0 0'}, 'Afternoon ' + npr(live.split.afternoon) + ' · Evening ' + npr(live.split.evening)),
     state.settings.dailyBudget > 0 ? null : h('p',{style:'margin:8px 0 0;font-size:.9rem;color:var(--muted)'}, 'Based on your monthly bills ÷ 30. Set a daily spending allowance in Money.'));
@@ -576,22 +579,22 @@ function predict(H){
     const reasons = [];
     let base = M.m + (M.ewm - M.m) * Math.pow(CONFIG.reversion, k);
     if (k <= 1) reasons.push('Your recent check-ins average about ' + Math.round(M.ewm) + ' spoons.');
-    else reasons.push('Further ahead, we lean toward your usual level of about ' + Math.round(M.m) + ' spoons.');
+    else reasons.push('Further ahead, your check-ins suggest a usual level of about ' + Math.round(M.m) + ' spoons.');
     const e = M.eff[wdOf(d)];
-    if (Math.abs(e) >= CONFIG.weekdayEffectMin){ base += e; reasons.push(WD_LONG[wdOf(d)] + 's usually run ' + (e > 0 ? 'higher' : 'lower') + ' for you.'); }
+    if (Math.abs(e) >= CONFIG.weekdayEffectMin){ base += e; reasons.push('Your past check-ins have tended to be ' + (e > 0 ? 'higher' : 'lower') + ' on ' + WD_LONG[wdOf(d)] + 's.'); }
     const p1 = seq[addDays(d,-1)] ?? S(addDays(d,-1)), p2 = seq[addDays(d,-2)] ?? S(addDays(d,-2));
     if (p1 != null && p2 != null && p1 >= CONFIG.highAt && p2 >= CONFIG.highAt){
       base += M.crashAdj;
       reasons.push(M.crashCount >= 2
-        ? 'After two strong days in a row, you’ve usually dropped about ' + Math.max(1, Math.round(-M.crashAdj)) + ' spoons.'
-        : 'Two strong days in a row often lead to a dip, so we plan a little lower.');
+        ? 'Your check-ins after two high-energy days have been about ' + Math.max(1, Math.round(-M.crashAdj)) + ' spoons lower, on average.'
+        : 'After two high-energy days, your pattern is still unclear; this could be one to pace gently.');
     }
     const p = clamp(Math.round(base), 1, 10);
     const u = Math.min(M.sd * (0.5 + 0.35*k), M.sd * 1.05 + (M.n < 14 ? 0.8 : 0)) + M.scarcity; // further out, fall back on your usual weekly pattern
     const conf = u < CONFIG.highConfidenceBelow ? 'high' : u < CONFIG.mediumConfidenceBelow ? 'medium' : 'uncertain';
-    if (conf === 'uncertain') reasons.push('This is harder to predict, so we plan a buffer.');
-    else if (k >= 3) reasons.push('Based mostly on your usual weekly pattern.');
-    if (M.n < 7) reasons.push('Only ' + M.n + ' check-in' + (M.n === 1 ? '' : 's') + ' so far. The forecast sharpens as you add more.');
+    if (conf === 'uncertain') reasons.push('The range is wide, so this is a rough guess.');
+    else if (k >= 3) reasons.push('This guess mostly reflects your usual weekly pattern.');
+    if (M.n < 7) reasons.push('Based on ' + M.n + ' check-in' + (M.n === 1 ? '' : 's') + ' so far. More check-ins can help show your patterns.');
     seq[d] = p;
     out.push({ date:d, k, spoons:p, actual:false, conf, lo:clamp(Math.round(p-u),1,10), hi:clamp(Math.round(p+u),1,10), reasons });
   }
@@ -600,9 +603,9 @@ function predict(H){
 
 /* ---------- planning ---------- */
 const TYPE = {
-  work:{ pill:'Work', title:'Focus work', note:'Your best window for paid work. Tackle the big task.' },
-  light:{ pill:'Light work', title:'Light work & replies', note:'Keep commitments small and easy to move.' },
-  rest:{ pill:'Planned rest', title:'Planned rest', note:'Rest is in the plan, so it doesn’t cost you a client.' }
+  work:{ pill:'Work', title:'Focus work', note:'This might be a useful time for paid work, if you choose.' },
+  light:{ pill:'Light', title:'Light activity', note:'You could keep commitments small and movable.' },
+  rest:{ pill:'Rest', title:'Rest', note:'A lower-commitment day is one option; choose what works for you.' }
 };
 function plan(){
   const days = predict(7);
@@ -612,12 +615,12 @@ function plan(){
   for (const d of days){
     let type = d.spoons >= CONFIG.highAt ? 'work' : d.spoons >= CONFIG.mediumAt ? 'light' : 'rest';
     const why = [];
-    if (type === 'work') why.push('Forecast: ' + d.spoons + ' of 10 spoons, a strong day.');
-    if (type === 'light') why.push('Forecast: ' + d.spoons + ' of 10 spoons, a middle day.');
-    if (type === 'rest') why.push('Forecast: ' + d.spoons + ' of 10 spoons, a low day.');
-    if (type === 'work' && d.conf === 'uncertain'){ type = 'light'; why.push('We’re not sure enough to pack this day.'); }
+    if (type === 'work') why.push('Pattern estimate: ' + d.spoons + ' of 10 spoons, which might be higher energy.');
+    if (type === 'light') why.push('Pattern estimate: ' + d.spoons + ' of 10 spoons, which might be medium energy.');
+    if (type === 'rest') why.push('Pattern estimate: ' + d.spoons + ' of 10 spoons, which might be lower energy.');
+    if (type === 'work' && d.conf === 'uncertain'){ type = 'light'; why.push('The range is wide, so this is a rough guide.'); }
     const n = types.length;
-    if (type === 'work' && CONFIG.maxWorkDaysInARow > 0 && n >= CONFIG.maxWorkDaysInARow && types.slice(-CONFIG.maxWorkDaysInARow).every(t => t.type === 'work')){ type = 'light'; why.push('Third strong day in a row: we pace it to avoid a crash.'); }
+    if (type === 'work' && CONFIG.maxWorkDaysInARow > 0 && n >= CONFIG.maxWorkDaysInARow && types.slice(-CONFIG.maxWorkDaysInARow).every(t => t.type === 'work')){ type = 'light'; why.push('After several higher-energy days, a lighter option might leave room to adjust.'); }
     const suggested = type;
     const ov = st.overrides[d.date];
     if (ov && ov !== type){ type = ov; why.push('You changed this from “' + TYPE[suggested].pill + '”.'); }
@@ -680,7 +683,7 @@ function chart(){
   const cw = (W - L - R) / cols.length, y = v => T + (H - T - B) * (1 - v/10);
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns,'svg'); svg.setAttribute('viewBox', '0 0 '+W+' '+H); svg.setAttribute('role','img');
-  svg.setAttribute('aria-label','Spoons over the last three weeks, with the forecast ahead');
+  svg.setAttribute('aria-label','Spoons in your check-ins over the last three weeks, with a possible pattern range ahead');
   const add = (tag, a, txt) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; svg.append(e); return e; };
   [0,4,7,10].forEach(v => { add('line',{x1:L,x2:W-R,y1:y(v),y2:y(v),stroke:'var(--line-soft)','stroke-width':1}); add('text',{x:L-8,y:y(v)+4,'text-anchor':'end','font-size':11,fill:'var(--muted)'}, v); });
   const ti = cols.findIndex(c => c.k === t);
@@ -707,13 +710,13 @@ function chartTable(){
   const r1 = x => Math.round(x * 10) / 10;
   const rows = (chart._cols || []).filter(c => c.v != null);
   const tbl = h('table',{class:'charttable'},
-    h('caption',{class:'sr'}, 'Spoons per day: the last three weeks, then the forecast with its likely range'),
+    h('caption',{class:'sr'}, 'Spoons per day: the last three weeks, then a possible pattern range'),
     h('thead',null, h('tr',null, h('th',{scope:'col'},'Day'), h('th',{scope:'col'},'Spoons (out of 10)'), h('th',{scope:'col'},'Kind'))),
     h('tbody',null, rows.map(c => {
       const d = parseKey(c.k);
       const label = (c.k === t ? 'Today, ' : '') + WD_LONG[d.getDay()] + ' ' + d.getDate();
-      const val = c.kind === 'fc' && c.lo != null ? r1(c.v) + ' (likely ' + r1(c.lo) + ' to ' + r1(c.hi) + ')' : String(r1(c.v));
-      return h('tr',null, h('th',{scope:'row'}, label), h('td',null,val), h('td',null, c.kind === 'fc' ? 'Forecast' : 'Checked in'));
+      const val = c.kind === 'fc' && c.lo != null ? r1(c.v) + ' (range ' + r1(c.lo) + ' to ' + r1(c.hi) + ')' : String(r1(c.v));
+      return h('tr',null, h('th',{scope:'row'}, label), h('td',null,val), h('td',null, c.kind === 'fc' ? 'Pattern guide' : 'Checked in'));
     })));
   return h('details',{class:'chartdata'}, h('summary',null,'Show as a table'), tbl);
 }
@@ -724,13 +727,13 @@ function chartTable(){
   const r1 = x => Math.round(x * 10) / 10;
   const rows = (chart._cols || []).filter(c => c.v != null);
   const tbl = h('table',{class:'charttable'},
-    h('caption',{class:'sr'}, 'Spoons per day: the last three weeks, then the forecast with its likely range'),
+    h('caption',{class:'sr'}, 'Spoons per day: the last three weeks, then a possible pattern range'),
     h('thead',null, h('tr',null, h('th',{scope:'col'},'Day'), h('th',{scope:'col'},'Spoons (out of 10)'), h('th',{scope:'col'},'Kind'))),
     h('tbody',null, rows.map(c => {
       const d = parseKey(c.k);
       const label = (c.k === t ? 'Today, ' : '') + WD_LONG[d.getDay()] + ' ' + d.getDate();
-      const val = c.kind === 'fc' && c.lo != null ? r1(c.v) + ' (likely ' + r1(c.lo) + ' to ' + r1(c.hi) + ')' : String(r1(c.v));
-      return h('tr',null, h('th',{scope:'row'}, label), h('td',null,val), h('td',null, c.kind === 'fc' ? 'Forecast' : 'Checked in'));
+      const val = c.kind === 'fc' && c.lo != null ? r1(c.v) + ' (range ' + r1(c.lo) + ' to ' + r1(c.hi) + ')' : String(r1(c.v));
+      return h('tr',null, h('th',{scope:'row'}, label), h('td',null,val), h('td',null, c.kind === 'fc' ? 'Pattern guide' : 'Checked in'));
     })));
   return h('details',{class:'chartdata'}, h('summary',null,'Show as a table'), tbl);
 }
@@ -756,13 +759,13 @@ function feedbackBanner(){
 function sampleBanner(){
   if (!DEMO) return null;
   return h('div',{class:'banner demo'},
-    h('span',{class:'grow'}, h('b',null,'Demo: '), 'you’re looking at Maya, a freelancer whose energy crashes after strong days. Try a check-in or change a day. Nothing here is saved, and ' + (API.user ? 'your own data isn’t touched.' : 'no account is needed.')),
+    h('span',{class:'grow'}, h('b',null,'Demo: '), 'you’re looking at Maya, a freelancer whose energy varies from day to day. Try a check-in or change a day. Nothing here is saved, and ' + (API.user ? 'your own data isn’t touched.' : 'no account is needed.')),
     h('button',{class:'btn small primary', onclick: () => exitDemo()}, 'Exit demo'));
 }
 function emptyState(){
   return h('div',{class:'card empty'},
     h('div',{class:'hand'}, 'No check-ins yet'),
-    h('p',null,'The forecast learns from your daily check-ins. Check in today, or preview Maya’s demo to see how it works with a few weeks of history. Your own data isn’t touched.'),
+    h('p',null,'The app notices patterns in your daily check-ins. Check in today, or preview Maya’s demo to see how it works with a few weeks of history. Your own data isn’t touched.'),
     h('div',{class:'row', style:'justify-content:center'},
       h('button',{class:'btn primary', onclick:()=>go('checkin')}, 'Check in now'),
       h('button',{class:'btn sun', onclick:() => enterDemo()}, 'Preview Maya’s demo')));
@@ -827,9 +830,9 @@ function renderCheckin(){
   const tcard = h('div',{class:'card today'}, h('h2',null,'Today'));
   if (c){
     const s = spoonsOf(c), lv = levelOfSpoons(s);
-    const msg = { high:'Good energy. Tackle key work and set aside a small buffer before a dip.', medium:'A steady day. Pick one main task and keep the rest light.', low:'A low-spoon day. Rest is the plan, and your buffer is here for exactly this.' }[lv];
+    const msg = { high:'You checked in with high energy. You might choose one important task, if that fits.', medium:'You checked in with medium energy. You might keep commitments small and flexible.', low:'You checked in with low energy. Rest is one option; you know what fits.' }[lv];
     tcard.append(spoonRow(s), h('p',{class:'big'}, LVL_NAME[lv] + ' · ' + s + '/10 spoons'), h('p',null,msg),
-      h('div',{class:'row', style:'justify-content:center;margin-top:14px'}, h('button',{class:'btn sun small', onclick:()=>go('forecast')}, 'See my forecast')));
+      h('div',{class:'row', style:'justify-content:center;margin-top:14px'}, h('button',{class:'btn sun small', onclick:()=>go('forecast')}, 'See my patterns')));
   } else {
     tcard.append(spoonRow(0), h('p',{class:'big'}, 'No check-in yet'), h('p',null,'It takes about ten seconds. Tap, speak or type.'));
   }
@@ -848,12 +851,38 @@ function renderCheckin(){
     moneyNudge(),
     feedbackBanner(),
     sampleBanner(),
-    h('div',{class:'grid-checkin'}, form, h('div',null, tcard, recent))
+    h('div',{class:'grid-checkin'}, form, h('div',null, tcard, renderGentleSuggestions(), recent))
   ];
+}
+function gentleSuggestionsDue(){
+  const today = todayKey(), checkin = state.checkins[today];
+  const pattern = (derived.forecast || []).find(d => d.date === today);
+  return GentleSuggestions.shouldShow({
+    enabled: state.settings.showGentleSuggestions,
+    dismissedDay: state.settings.gentleSuggestionsDismissed,
+    today,
+    checkinSpoons: checkin ? spoonsOf(checkin) : null,
+    patternSpoons: !checkin && pattern && !pattern.actual ? pattern.spoons : null,
+    mediumAt: CONFIG.mediumAt
+  });
+}
+function renderGentleSuggestions(){
+  if (DEMO || !gentleSuggestionsDue()) return null;
+  return h('section',{class:'card gentle-suggestions', role:'region', 'aria-labelledby':'gentleSuggestionsTitle'},
+    h('h3',{id:'gentleSuggestionsTitle'},"Some ideas, ignore any that don't fit"),
+    h('p',null,'Optional everyday ideas, not a diagnosis or medical advice.'),
+    h('ul',null, GentleSuggestions.SUGGESTIONS.map(s => h('li',null,s))),
+    h('button',{class:'btn small', type:'button', onclick:dismissGentleSuggestions},'Dismiss for today'));
+}
+async function dismissGentleSuggestions(){
+  const before = stateSnapshot();
+  state.settings.gentleSuggestionsDismissed = todayKey();
+  if (!await saveUndoableSettings(before, 'gentle suggestions')) return;
+  await refresh();
 }
 function renderForecast(){
   const days = derived.forecast || [];
-  const head = h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 2 of 3'), h('h1',null,'Your energy forecast'), h('p',{class:'lede'}, 'Like a weather report for the next three days. Less sure means a bigger savings buffer.')));
+  const head = h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 2 of 3'), h('h1',null,'Your energy patterns'), h('p',{class:'lede'}, 'We’ll notice your own patterns, and you stay in control.')));
   if (!days.length) return [head, emptyState()];
   const names = ['Today','Tomorrow','Day 3'];
   const grid = h('div',{class:'fgrid'});
@@ -862,44 +891,46 @@ function renderForecast(){
     const cls = d.actual ? 'checked' : d.conf;
     const confTxt = d.actual ? 'Checked in' : d.conf === 'high' ? 'High confidence' : d.conf === 'medium' ? 'Medium confidence' : 'Uncertain';
     const label = d.actual ? LVL_NAME[lv] + ' · ' + d.spoons + '/10 spoons'
-      : d.conf === 'uncertain' ? 'Uncertain, so we plan a buffer'
-      : (lv === 'high' ? 'Likely high' : lv === 'medium' ? 'Probably medium' : 'Likely low');
+      : d.conf === 'uncertain' ? 'The range is wide, so this is a rough guess.'
+      : 'Based on your check-ins, ' + (i === 0 ? 'today' : names[i].toLowerCase()) + ' might be a ' + (lv === 'high' ? 'higher-energy' : lv === 'medium' ? 'medium-energy' : 'lower-energy') + ' day.';
     const icon = h('span',{html: d.conf === 'uncertain' ? ICON.uncertain : ICON[lv]});
     const dd = parseKey(d.date);
     grid.append(h('article',{class:'fcard ' + cls},
       h('div',{class:'ftop'}, icon, h('span',{class:'pill'}, confTxt)),
       h('h2',null, names[i], h('span',{style:'font-weight:500;font-size:.95rem;opacity:.8'}, ' · ' + WD[dd.getDay()] + ' ' + dd.getDate())),
       h('p',{class:'lbl'}, label),
-      d.actual ? null : h('p',{class:'range'}, 'Best guess ' + d.spoons + ' spoons, likely between ' + d.lo + ' and ' + d.hi + '.'),
+      d.actual ? null : h('p',{class:'range'}, 'Based on your check-ins, this might be around ' + d.spoons + ' spoons (range ' + d.lo + ' to ' + d.hi + '). This is a guess, not a promise.'),
       h('ul',null, d.reasons.map(r => h('li',null,r)))));
   });
   const chartCard = h('div',{class:'card chartcard'}, h('h3',null,'Your last three weeks and what’s ahead'), h('div',{class:'chartwrap'}, chart()), chartTable(), chartTable(),
-    h('div',{class:'legend'}, h('span',null, h('i',{style:'background:var(--brand)'}), 'Checked in'), h('span',null, h('i',{style:'background:var(--brand);opacity:.3;outline:1px dashed var(--brand)'}), 'Forecast, with likely range'), h('span',null, h('i',{style:'background:var(--sun)'}), 'Today')));
+    h('div',{class:'legend'}, h('span',null, h('i',{style:'background:var(--brand)'}), 'Checked in'), h('span',null, h('i',{style:'background:var(--brand);opacity:.3;outline:1px dashed var(--brand)'}), 'Possible pattern range'), h('span',null, h('i',{style:'background:var(--sun)'}), 'Today')));
   const I = derived.info || { n:0, crashCount:0 };
-  const how = h('div',{class:'card how'}, h('h3',null,'How the forecast works'));
-  if (I.method === 'ml' && I.metrics){
-    const o = I.metrics.overall, src = I.metrics.sources || {};
-    how.append(
-      h('p',null,'A machine-learning model (gradient-boosted quantile regression) predicts each day from your recent check-ins, your weekday rhythm, streaks of strong or low days, and how you usually respond after pushing hard.'),
-      h('p',null,'It was trained on ' + (src.real_people ? src.real_people + ' real and ' : '') + (src.simulated_people || 0) + ' simulated people. On simulated people it had never seen, it was off by ' + o.model_mae.toFixed(1) + ' spoons on average, versus ' + o.usual_level_mae.toFixed(1) + ' for simply guessing their usual level, and its 80% range held the true value ' + Math.round(o.range_coverage * 100) + '% of the time.'));
-  } else {
-    how.append(h('p',null,'It learns only from your own check-ins: your recent average, your usual level, which weekdays tend to run higher or lower, and whether strong streaks are usually followed by a dip.'));
-    if (I.method === 'baseline') how.append(h('p',null,'No machine-learning model has been trained on the server yet, so this uses pattern rules. Run “python manage.py train_forecaster” to switch to the model.'));
+  const how = h('div',{class:'card how'}, h('h3',null,'How the pattern guide works'),
+    h('p',null,'This is a guide, not a promise. It helps notice patterns in your own check-ins, and you stay in control.'));
+  if (I.method === 'ml'){
+    const sources = I.metrics && I.metrics.sources || {};
+    const real = Number(sources.real_people) || 0, simulated = Number(sources.simulated_people) || 0;
+    const training = simulated > real ? 'The model was trained mostly on simulated data.'
+      : real > simulated ? 'The model was trained mostly on real check-in histories.'
+      : 'The model was trained on a mix of simulated and real check-in histories.';
+    how.append(h('p',null, training + ' Real-world performance has not been established. This guidance is not medical advice.'));
   }
+  else how.append(h('p',null,'This view uses simple rules based on your check-ins, not a trained model. It is a rough guide, not a promise or medical advice.'));
+  how.append(h('p',null,'As you add check-ins, the app can reflect more of your own patterns.'));
   how.append(
-    h('p',null,'Each day gets a likely range. The wider the range, the lower the confidence, and the more the planner keeps in your buffer.'),
-    h('p',{style:'margin:0'}, 'Based on ' + I.n + ' check-in' + (I.n === 1 ? '' : 's') + (I.crashCount ? ', including ' + I.crashCount + ' strong streak' + (I.crashCount === 1 ? '' : 's') + ' to learn from.' : '.')));
+    h('p',null,'Each estimate shows a range, how many check-ins it is based on, and a confidence label. A wider range means more uncertainty.'),
+    h('p',{style:'margin:0'}, 'Based on ' + I.n + ' check-in' + (I.n === 1 ? '' : 's') + (I.crashCount ? ', including ' + I.crashCount + ' times with two high-energy days in a row.' : '.')));
   return [head, sampleBanner(), grid, chartCard, how];
 }
 function renderWeek(){
-  const head = h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 3 of 3'), h('h1',null,'Your week plan'), h('p',{class:'lede'}, 'Work on strong days, rest before a crash, and savings for hard days. Tap “Why?” for the reason, or change any day.')));
+  const head = h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 3 of 3'), h('h1',null,'Your week plan'), h('p',{class:'lede'}, 'Suggested: work, light activity, or rest, based on patterns in your check-ins. You choose; use Change on any day.')));
   const P = derived.plan;
   if (!P) return [head, emptyState()];
   const st = state.settings;
   const tot = 7;
   const bar = h('div',{class:'weekbar', role:'img', 'aria-label': P.counts.work + ' work days, ' + P.counts.light + ' light days, ' + P.counts.rest + ' rest days'},
     h('span',{class:'wk-work', style:'flex:' + P.counts.work}), h('span',{class:'wk-light', style:'flex:' + P.counts.light}), h('span',{class:'wk-rest', style:'flex:' + P.counts.rest}));
-  const legend = h('div',{class:'legend'}, h('span',null, h('i',{class:'wk-work'}), 'Work (' + P.counts.work + 'd)'), h('span',null, h('i',{class:'wk-light'}), 'Light work (' + P.counts.light + 'd)'), h('span',null, h('i',{class:'wk-rest'}), 'Planned rest (' + P.counts.rest + 'd)'), h('span',null, 'Saving ' + npr(P.planned) + ' this week'), (derived.info && derived.info.planMethod) ? h('span',null, derived.info.planMethod) : null);
+  const legend = h('div',{class:'legend'}, h('span',null, h('i',{class:'wk-work'}), 'Work (' + P.counts.work + 'd)'), h('span',null, h('i',{class:'wk-light'}), 'Light (' + P.counts.light + 'd)'), h('span',null, h('i',{class:'wk-rest'}), 'Rest (' + P.counts.rest + 'd)'), h('span',null, 'Saving ' + npr(P.planned) + ' this week'), (derived.info && derived.info.planMethod) ? h('span',null, derived.info.planMethod) : null);
   const hardDays = st.dailyEarn ? Math.floor(st.buffer / st.dailyEarn) : 0;
   const t = todayKey();
   const buffer = h('p',{class:'bufline'},
@@ -915,9 +946,9 @@ function renderWeek(){
     grid.append(h('article',{class:'day ' + d.type + (d.date === t ? ' istoday' : '')},
       h('div',{class:'dayhead'}, h('h3',{class:'dayname'}, WD[dd.getDay()] + ' ' + dd.getDate()), d.date === t ? h('span',{class:'tp today'}, 'Today') : null),
       h('span',{class:'tp ' + d.type}, T.pill),
-      h('b',null, T.title), money,
+      h('b',null, (d.overridden ? 'You chose: ' : 'Suggested: ') + d.type), money,
       h('span',null, T.note),
-      d.actual ? null : h('span',{class:'est'}, d.k >= 3 ? 'Rough estimate' : 'Forecast: ' + d.spoons + '/10'),
+      d.actual ? null : h('span',{class:'est'}, d.k >= 3 ? 'Rough guide' : 'Pattern guess: ' + d.spoons + '/10'),
       h('details',null, h('summary',null,'Why?', h('span',{class:'sr'},' for ' + WD_LONG[dd.getDay()])), h('ul',null, d.why.map(r => h('li',null,r)))),
       h('div',{class:'acts'},
         d.option ? h('button',{class:'btn small', 'data-fid':'money-' + d.date, onclick:()=>setOverride(d.date, d.option.type), 'aria-label':'Switch to light work, ' + WD_LONG[dd.getDay()]}, 'Switch to light work') : null,
@@ -987,9 +1018,9 @@ function bufferCard(P){
   const pct = st.billsGoal ? Math.min(100, Math.round(st.buffer / st.billsGoal * 100)) : 0;
   const hardDays = st.dailyEarn ? Math.floor(st.buffer / st.dailyEarn) : 0;
   const status = !P ? null
-    : P.gap === 0 ? h('span',{class:'ok'}, '✓ Enough to cover this week’s expected hard days')
-    : P.capped ? h('span',{class:'warn'}, 'This week can’t fully cover the gap. Keep commitments light.')
-    : h('span',{class:'warn'}, 'Short ' + npr(P.gap) + ' for this week’s expected hard days. The plan below closes it.');
+    : P.gap === 0 ? h('span',{class:'ok'}, 'Buffer could cover this week’s possible hard days')
+    : P.capped ? h('span',{class:'warn'}, 'This week may not cover the full buffer gap. You can adjust the plan or buffer.')
+    : h('span',{class:'warn'}, 'Buffer is short by ' + npr(P.gap) + ' against the possible hard-day amount. You can adjust the plan or buffer.');
   const adjust = DEMO ? null : h('div',{class:'bufadjust'},
     h('div',{class:'field'}, h('label',{for:'mAdjust'}, 'Amount to add or take (NPR)'),
       h('input',{id:'mAdjust', type:'number', min:'0', step:'10', inputmode:'numeric', 'data-fid':'m-adjust', value: moneyDraft.adjust || '',
@@ -1072,7 +1103,7 @@ function render(){
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
   const main = $('#main');
   const kids = view === 'forecast' ? renderForecast() : view === 'week' ? renderWeek() : view === 'money' ? renderMoney() : view === 'expenses' ? renderExpenses() : renderCheckin();
-  document.title = ({checkin:'Check-in', forecast:'Energy forecast', week:'Week plan', money:'Money', expenses:'Expenses'})[view] + (DEMO ? ' (demo)' : '') + ' – Spoon Bank';
+  document.title = ({checkin:'Check-in', forecast:'Patterns', week:'Week plan', money:'Money', expenses:'Expenses'})[view] + (DEMO ? ' (demo)' : '') + ' – Spoon Bank';
   main.replaceChildren(...kids.filter(Boolean));
   if (fid){ const el = document.querySelector('[data-fid="' + fid + '"]'); if (el) el.focus(); }
 }
@@ -1476,15 +1507,15 @@ const GETS_ICON = {
   coin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M14.8 9a3 3 0 0 0-2.8-1.5c-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2a3.2 3.2 0 0 1-3-1.6M12 5.5v2M12 16.5v2"/></svg>'
 };
 const TOUR = [
-  { center:true, title:'Welcome to Spoon Bank', text:'Spoon Bank plans your work and money around your energy. This one-minute guide uses Maya’s example data, so there’s something to see. Nothing is saved.' },
+  { center:true, title:'Welcome to Spoon Bank', text:'Spoon Bank helps you notice your own patterns and explore suggestions for work and money. You stay in control. This one-minute guide uses Maya’s example data, so there’s something to see. Nothing is saved.' },
   { view:'checkin', target:'#levels', title:'1. Check in each day', text:'Tap how your energy, pain and focus feel today. One tap per row, about ten seconds.' },
   { view:'checkin', target:'#saywrap', title:'Or just say it', text:'Type or speak a sentence like “tired, mild pain, foggy”, and Spoon Bank fills in the taps for you.' },
-  { view:'checkin', target:'#saveBtn', title:'Save, and you’re done', text:'That’s your check-in for the day. The more days you check in, the better Spoon Bank knows you.' },
-  { view:'forecast', target:'.fgrid', title:'2. Your energy forecast', text:'Like a weather report for the next three days, learned from your own check-ins. It also says how sure it is.' },
-  { view:'forecast', target:'.chartcard', title:'Your past and what’s ahead', text:'Solid bars are past check-ins. Pale bars are the forecast, and the lines show its likely range.' },
-  { view:'week', target:'.days', title:'3. Your week plan', text:'Work on strong days and planned rest before a crash. Tap “Why?” to see the reason, or change any day.' },
+  { view:'checkin', target:'#saveBtn', title:'Save, and you’re done', text:'That’s your check-in for the day. More check-ins give Spoon Bank more of your own patterns to reflect back.' },
+  { view:'forecast', target:'.fgrid', title:'2. Your energy patterns', text:'Based on your check-ins, today might be a higher- or lower-energy day. Each day shows a range, how many check-ins it is based on, and a confidence label. This is a guess, not a promise.' },
+  { view:'forecast', target:'.chartcard', title:'Your past and what’s ahead', text:'Solid bars are past check-ins. Pale bars show possible patterns, and the lines show a range.' },
+  { view:'week', target:'.days', title:'3. Your week plan', text:'Suggested: work, light, or rest. You choose. Tap “Why?” to see the reasoning, or use Change on any day.' },
   { view:'money', target:'.buffer', title:'Your hard-day savings', text:'How much to put aside on good days, so a rest day never costs you rent.' },
-  { view:'money', target:'.tabs', title:'Move between the sections', text:'Check-in, Forecast, Week plan and Money are always here.' },
+  { view:'money', target:'.tabs', title:'Move between the sections', text:'Check-in, Patterns, Week plan, Money and Expenses are always here.' },
   { view:'money', target:'.headactions', title:'Help is always one tap away', text:'Guide replays this tour. Settings holds your account options.' },
   { center:true, final:true, title:'What Spoon Bank gives you' }
 ];
@@ -1527,10 +1558,10 @@ async function showTourStep(){
   if (T.final){
     tip.append(h('ul',{class:'tour-gets'},
       h('li',null, h('span',{html:GETS_ICON.check}), h('span',null,'A ten-second daily check-in, by tapping, typing or speaking')),
-      h('li',null, h('span',{html:GETS_ICON.sun}), h('span',null,'A three-day energy forecast that learns your patterns')),
+      h('li',null, h('span',{html:GETS_ICON.sun}), h('span',null,'A three-day view of your own patterns, with ranges and uncertainty')),
       h('li',null, h('span',{html:GETS_ICON.cal}), h('span',null,'A week plan that balances work and rest')),
       h('li',null, h('span',{html:GETS_ICON.coin}), h('span',null,'A savings buffer, so hard days don’t cost you rent'))),
-      h('p',null,'Your forecast becomes personal after about five days of check-ins.'));
+      h('p',null,'Your check-ins help the app notice more of your own patterns.'));
     const noAccount = API.on && !API.user;
     tip.append(h('div',{class:'tour-foot'}, back,
       h('button',{class:'btn small', type:'button', onclick:() => endTour(true)}, 'Keep exploring the demo'),
@@ -1640,6 +1671,7 @@ function openSettings(){
   $('#loadSample').textContent = DEMO ? 'Exit Maya’s demo' : 'Preview Maya’s demo';
   const st = state.settings;
   $('#sName').value = st.name;
+  $('#showGentleSuggestions').checked = st.showGentleSuggestions;
   $('#confirmClear').hidden = true;
   $('#emailField').hidden = !(API.on && API.user); $('#sEmail').value = st.email || '';
   $('#acctBox').hidden = !(API.on && API.user && !DEMO);
@@ -1653,6 +1685,7 @@ $('#saveSettings').addEventListener('click', async () => {
   const before = stateSnapshot();
   const st = state.settings;
   st.name = $('#sName').value.trim().slice(0,40);
+  st.showGentleSuggestions = $('#showGentleSuggestions').checked;
   if (API.on && API.user) st.email = $('#sEmail').value.trim();
   if (!await saveUndoableSettings(before, 'settings')) return;
   closeSettings(); toast('Settings saved'); await refresh();
@@ -1685,6 +1718,7 @@ function checkDayRollover(){
   const day = todayKey();
   if (day === observedDay) return;
   observedDay = day;
+  syncDraftFromToday();
   if (DEMO){ refresh(); return; }
   const changed = rollExpenseData(day);
   if (changed && !(API.on && !API.user)) saveSettings();

@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Spoon Bank – money that plans around your energy</title>
+<title>Spoon Bank – notice your patterns, stay in control</title>
 <!-- Design: edit css/styles.css (colors are variables at the top). System: edit js/config.js. -->
-<meta name="claude:search" content="Spoon Bank is a working budgeting and energy-planning app based on spoon theory. You check in each day with your energy, pain and focus by tapping or speaking, see a three-day energy forecast with confidence levels, and get a week plan that balances work, planned rest and a hard-day savings buffer. Lavender and purple interface with spoon icons, like a pacing planner or energy diary combined with a savings tracker.">
+<meta name="claude:search" content="Spoon Bank is a budgeting and energy-pattern app based on spoon theory. You check in each day with your energy, pain and focus by tapping or speaking, see patterns and ranges based on your check-ins, and get suggested work, light or rest days that you can change. Lavender and purple interface with spoon icons, like a pacing planner or energy diary combined with a savings tracker.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Noto+Sans+Devanagari:wght@400;600;700&display=swap" rel="stylesheet">
@@ -21,7 +21,7 @@
   </div>
   <nav class="tabs" aria-label="Sections">
     <button class="tab" data-view="checkin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="7" rx="4.5" ry="5"/><path d="M12 12v9"/></svg><span>Check-in</span></button>
-    <button class="tab" data-view="forecast"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M9 2.5v1.2M3.5 8H2.3M5 4l.9.9M13 4l-.9.9"/><path d="M9 20h9a4 4 0 0 0 0-8 5.5 5.5 0 0 0-10.2 1.6A3.2 3.2 0 0 0 9 20z"/></svg><span>Forecast</span></button>
+    <button class="tab" data-view="forecast"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M9 2.5v1.2M3.5 8H2.3M5 4l.9.9M13 4l-.9.9"/><path d="M9 20h9a4 4 0 0 0 0-8 5.5 5.5 0 0 0-10.2 1.6A3.2 3.2 0 0 0 9 20z"/></svg><span>Patterns</span></button>
     <button class="tab" data-view="week"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><path d="M7.5 14h3M13.5 14h3M7.5 17h3"/></svg><span>Week plan</span></button>
     <button class="tab" data-view="money"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M14.8 9a3 3 0 0 0-2.8-1.5c-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2a3.2 3.2 0 0 1-3-1.6M12 5.5v2M12 16.5v2"/></svg><span>Money</span></button>
     <button class="tab" data-view="expenses"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M14.8 9a3 3 0 0 0-2.8-1.5c-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2a3.2 3.2 0 0 1-3-1.6M12 5.5v2M12 16.5v2"/></svg><span>Expenses</span></button>
@@ -39,7 +39,7 @@
 
 <main id="main" tabindex="-1"><p style="color:var(--ink-soft)">Loading…</p></main>
 <footer style="max-width:60rem;margin:24px auto;padding:0 16px 24px;font-size:.9rem;color:var(--ink-soft)">
-<p><strong>Prototype.</strong> Spoon Bank's forecasts were trained on simulated people, not real patients. It is not medical or financial advice.</p>
+<p><strong>Prototype.</strong> Spoon Bank's pattern guidance is a guide, not a promise or medical advice. When a trained model is available, its default training mix is mostly simulated data; real-world performance has not been established. Your check-ins help the app notice your own patterns over time.</p>
 <p>If Claude reading is switched on for this server, the words you type under "how you feel" are sent to Anthropic to be read. Voice input uses your browser's speech service, which may send audio online.</p>
 </footer>
 
@@ -56,11 +56,13 @@
   </fieldset>
   <div class="row" style="margin-bottom:14px"><span class="sync" id="who" hidden></span><button class="btn small" id="signOut" hidden>Sign out</button></div>
   <div class="field"><label for="sName">Your name</label><input id="sName" maxlength="40" autocomplete="given-name"></div>
+  <label class="check"><input type="checkbox" id="showGentleSuggestions"> Show gentle suggestions on low-energy days</label>
+  <p class="fieldhint">Optional everyday ideas, not a diagnosis or medical advice. You can dismiss them for the day.</p>
   <div class="field" id="emailField" hidden><label for="sEmail">Email for password reset</label><input id="sEmail" type="email" autocomplete="email" maxlength="254"><small>Only used to send you a link if you forget your password.</small></div>
   <div class="row"><button class="btn primary" id="saveSettings">Save settings</button><button class="btn" id="closeSettings">Close</button></div>
   <hr class="divider">
   <h3 style="margin:0 0 6px">Demo</h3>
-  <p style="margin:0 0 10px;color:var(--ink-soft);font-size:.92rem">Preview Spoon Bank with four weeks of check-ins from Maya, a freelancer whose energy crashes after strong days. Your own check-ins and settings stay exactly as they are, and nothing in the demo is saved.</p>
+  <p style="margin:0 0 10px;color:var(--ink-soft);font-size:.92rem">Preview Spoon Bank with four weeks of check-ins from Maya, a freelancer whose energy varies from day to day. Your own check-ins and settings stay exactly as they are, and nothing in the demo is saved.</p>
   <div class="row"><button class="btn sun" id="loadSample">Preview Maya’s demo</button><button class="btn danger" id="askClear">Clear all data</button></div>
   <div class="confirmbox" id="confirmClear" hidden>
     <p style="margin:0 0 8px">This deletes every check-in and setting.</p>
@@ -87,7 +89,7 @@
     <div class="scale"><label><input type="radio" name="useful" value="1" required><span>1</span></label><label><input type="radio" name="useful" value="2" required><span>2</span></label><label><input type="radio" name="useful" value="3" required><span>3</span></label><label><input type="radio" name="useful" value="4" required><span>4</span></label><label><input type="radio" name="useful" value="5" required><span>5</span></label></div>
     <div class="ends"><small>Not useful</small><small>Very useful</small></div>
   </fieldset>
-  <fieldset class="q"><legend>Did the forecast match how your days went? <b aria-hidden="true">*</b></legend>
+  <fieldset class="q"><legend>Did the pattern suggestions fit how your days went? <b aria-hidden="true">*</b></legend>
     <div class="scale pills"><label><input type="radio" name="forecastMatched" value="yes" required><span>Yes</span></label><label><input type="radio" name="forecastMatched" value="mostly" required><span>Mostly</span></label><label><input type="radio" name="forecastMatched" value="no" required><span>No</span></label><label><input type="radio" name="forecastMatched" value="unsure" required><span>Not sure yet</span></label></div>
   </fieldset>
   <fieldset class="q"><legend>Did the week plan help you pace work and rest? <b aria-hidden="true">*</b></legend>
@@ -118,6 +120,7 @@
 <script src="js/i18n-ne.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/spending.js"></script>
+<script src="js/gentle-suggestions.js"></script>
 <script src="js/app.js"></script>
 <script src="js/speak.js"></script>
 
