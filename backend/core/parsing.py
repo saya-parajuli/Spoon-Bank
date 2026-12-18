@@ -22,8 +22,77 @@ PROMPT = (
 )
 
 
+NEGATORS = {"not", "no", "never", "hardly", "without", "cannot", "neither", "cant", "dont", "isnt", "wont", "aint"}
+FILLERS = {"at", "all", "so", "very", "really", "feeling", "feel", "feels", "felt", "that", "too", "quite",
+           "particularly", "exactly", "especially", "even", "actually", "truly", "any", "more", "longer",
+           "am", "is", "are", "i", "im", "i'm", "i’m", "it", "its", "it's", "it’s", "be", "been", "a", "bit"}
+POST_NEG = {"छैन", "छैनन्", "लागेन", "chaina", "chhaina", "lagena"}  # Nepali "not": comes after the word
+CLAUSE_SPLIT = re.compile(r"[,.;:!?\n]|\bbut\b|\band\b|\bthough\b")
+SWAPS = (("a great deal of", "a lot of"), ("great deal of", "a lot of"),
+         ("great pain", "severe pain"), ("strong pain", "severe pain"))
+
+# What each word says: 1 = low, 2 = medium, 3 = high.
+WORDS = {
+    "energy": {
+        1: ["exhausted", "drained", "tired", "fatigue", "wiped", "no energy", "can't get out of bed",
+            "can’t get out of bed", "cant get out of bed", "can't get up", "can’t get up", "cant get up",
+            "bedridden", "thakai", "thakeko", "thaki", "sakdina", "gale", "थाक", "थका"],
+        3: ["energetic", "full of energy", "great", "fresh", "strong", "ramro", "fit ", "फुर्ती", "राम्रो", "जोसिलो"],
+        2: ["okay", "ok ", "fine", "so-so", "so so", "thikai", "thik", "ठीक"],
+    },
+    "pain": {
+        1: ["no pain", "pain free", "pain-free", "not in pain", "dukhdaina", "dukheko chaina", "dukhena",
+            "mild pain", "little pain", "slight pain", "bit of pain", "दुख्दैन", "दुखाइ छैन", "दुखेको छैन"],
+        2: ["some pain", "moderate pain", "achy", "aching", "sore"],
+        3: ["lots of pain", "lot of pain", "severe", "bad pain", "really hurts", "flare", "dukhyo", "dukheko",
+            "migraine", "दुख्यो", "दुखेको", "दुखाइ", "पीडा"],
+    },
+    "focus": {
+        1: ["brain fog", "foggy", "buffering", "can't focus", "can’t focus", "cant focus", "scattered",
+            "distracted", "dimag chaldaina", "ध्यान दिन सक्दिन", "दिमाग चल्दैन", "ध्यान लाग्दैन"],
+        3: ["sharp", "focused", "clear head", "clear-headed", "clear headed", "locked in"],
+    },
+}
+FLIP = {"energy": {1: 2, 2: 1, 3: 1}, "pain": {1: 2, 2: 1, 3: 2}, "focus": {1: 2, 2: 2, 3: 1}}  # level when negated
+ORDER = {"energy": (1, 3, 2), "pain": (1, 2, 3), "focus": (1, 3, 2)}  # which level wins if several are found
+
+
+def _negated(before, after):
+    if any(t in POST_NEG for t in after.split()[:2]):
+        return True
+    for tok in reversed(before.split()[-6:]):
+        if tok in FILLERS:
+            continue
+        return tok in NEGATORS or tok.endswith(("n't", "n’t"))
+    return False
+
+
+def _levels(clauses, words, flip):
+    found = set()
+    for s in clauses:
+        for level, phrases in words.items():
+            for w in phrases:
+                start = 0
+                while True:
+                    i = s.find(" " + w, start)
+                    if i < 0:
+                        break
+                    j = i + 1 + len(w)
+                    found.add(flip[level] if _negated(s[:i], s[j:]) else level)
+                    start = i + 1
+    return found
+
+
 def keyword_parse(text):
-    s = " " + re.sub(r"\s+", " ", re.sub(r"[^a-z\u0900-\u097f\s/'’-]", " ", text.lower())) + " "
+    t = text.lower()
+    for a, b in SWAPS:
+        t = t.replace(a, b)
+
+    def clean(c):
+        return " " + re.sub(r"\s+", " ", re.sub(r"[^a-z\u0900-\u097f\s/'’-]", " ", c)).strip() + " "
+
+    s = clean(t)
+    clauses = [clean(c) for c in CLAUSE_SPLIT.split(t) if c and c.strip()]
     out = {}
     word = {"high": 3, "lots of": 3, "a lot of": 3, "medium": 2, "mid": 2, "moderate": 2, "low": 1, "little": 1}
     for f in ("energy", "pain", "focus"):
@@ -31,29 +100,14 @@ def keyword_parse(text):
             or re.search(f + r"\s+(?:is\s+|feels\s+)?(high|medium|mid|moderate|low)", s)
         if m:
             out[f] = word[m.group(1)]
-
-    def has(words):
-        return any(" " + w in s for w in words)
-
-    if "energy" not in out:
-        if has(["exhausted", "drained", "tired", "fatigue", "wiped", "no energy", "thakai", "thakeko", "thaki", "sakdina", "gale"]):
-            out["energy"] = 1
-        elif has(["energetic", "full of energy", "great", "fresh", "strong", "ramro", "fit "]):
-            out["energy"] = 3
-        elif has(["okay", "ok ", "fine", "so-so", "so so", "thikai", "thik"]):
-            out["energy"] = 2
-    if "pain" not in out:
-        if has(["no pain", "pain free", "pain-free", "not in pain", "dukhdaina", "mild pain", "little pain", "slight pain", "bit of pain"]):
-            out["pain"] = 1
-        elif has(["some pain", "moderate pain", "achy", "aching", "sore"]):
-            out["pain"] = 2
-        elif has(["lots of pain", "lot of pain", "severe", "bad pain", "really hurts", "flare", "dukhyo", "dukheko", "migraine"]):
-            out["pain"] = 3
-    if "focus" not in out:
-        if has(["brain fog", "foggy", "buffering", "can't focus", "can’t focus", "cant focus", "scattered", "distracted", "dimag chaldaina"]):
-            out["focus"] = 1
-        elif has(["sharp", "focused", "clear head", "clear-headed", "clear headed", "locked in"]):
-            out["focus"] = 3
+    for f in ("energy", "pain", "focus"):
+        if f in out:
+            continue
+        found = _levels(clauses, WORDS[f], FLIP[f])
+        for lvl in ORDER[f]:
+            if lvl in found:
+                out[f] = lvl
+                break
     return out
 
 

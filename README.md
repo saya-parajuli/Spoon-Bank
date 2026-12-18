@@ -83,7 +83,7 @@ Training reports accuracy on people the model never saw. A recent run:
 | Guess the person's usual level | 1.39 |
 | Guess the same as yesterday | 1.72 |
 
-Its 80% range held the real value 80% of the time. Retrain whenever you like: the server picks up the new model automatically.
+On simulated test people, its 80% range held the true value 80% of the time. This has not been checked on real users. Retrain whenever you like: the server picks up the new model automatically.
 
 **Planning** (`ml/planner.py`): the planner scores every possible week (3 choices × 7 days = 2,187 plans) using the forecast's chances and the value table in `ml/config.py`. Working on a day that turns out low is costly, and resting on a low day helps. It keeps the best plan with no more than two work days in a row. Savings are sized from the expected number of hard days. Every day shows its reasons, and you can change any day.
 
@@ -133,7 +133,7 @@ Open `frontend/index.html` with VS Code's Live Server extension. The app notices
 Daily earnings, the rent and bills goal, the daily spending allowance, the last 14 days of spending, and the savings buffer are **encrypted in the user's browser** before they're sent:
 
 - The key is made from the user's password (PBKDF2, 310,000 rounds, with a per-user salt) and used with AES-GCM 256. It stays in that browser (IndexedDB, not exportable) and is deleted on sign-out.
-- The server stores only the encrypted text (`Profile.money_box`). The admin, the database console and the server code can't read the numbers, and the admin shows no money fields at all.
+- The server stores only the encrypted text (`Profile.money_box`). The admin and the database console can't read the numbers, and the admin shows no money fields at all. The server does receive your password when you sign in, so this protects against database leaks and admin browsing, not against a malicious or compromised server operator.
 - The week plan's savings amounts are worked out in the browser (`applyMoney` in `app.js`); the server only decides which days are work, light or rest.
 - On a new device or browser, the app asks for the password once to unlock the money details.
 - **After a password reset, the old key is gone**, so the user enters their money details again. Check-ins aren't affected.

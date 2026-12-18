@@ -406,7 +406,7 @@ function renderUnlock(){
     } catch(ex){ err.textContent = ex.message; submit.disabled = false; submit.textContent = 'Unlock'; pass.focus(); }
   }},
     h('h2',{style:'margin:0 0 6px'}, '🔒 Unlock your money details'),
-    h('p',{style:'margin:0 0 14px;color:var(--ink-soft)'}, 'Your earnings and savings are encrypted with your password, so only you can see them. Not even the Spoon Bank team can. Enter your password once to open them on this device.'),
+    h('p',{style:'margin:0 0 14px;color:var(--ink-soft)'}, 'Your earnings and savings are encrypted with your password, so the database and admin pages hold only scrambled text. Enter your password once to open them on this device.'),
     h('div',{class:'field'}, h('label',{for:'uPass'}, 'Password'), pass),
     err,
     h('div',{class:'row', style:'gap:14px'}, submit, h('button',{class:'linkbtn', type:'button', onclick: () => signOut()}, 'Sign out')),
@@ -435,7 +435,22 @@ function applyMoney(P, st){
     if (x.type === 'rest'){ x.covered = bal >= earn; x.short = Math.max(0, earn - bal); bal = Math.max(0, bal - earn); }
     else bal += x.save;
   }
-  return { ...P, days, needed, gap, capped, planned: days.reduce((s, x) => s + x.save, 0) };
+  const opt = addMoneyOptions(days, st);
+  return { ...P, days, needed, gap, capped, planned: days.reduce((s, x) => s + x.save, 0), shortDays: opt.shortDays, shortTotal: opt.shortTotal };
+}
+
+// A planned rest day the buffer cannot cover gets an option, never a forced change.
+function addMoneyOptions(days, st){
+  let shortDays = 0, shortTotal = 0;
+  for (const x of days){
+    x.option = null;
+    if (x.type === 'rest' && x.short > 0){
+      shortDays++; shortTotal += x.short;
+      x.option = { type: 'light', amount: x.short };
+      x.why = (x.why || []).concat('Your buffer is ' + npr(x.short) + ' short for this rest day. You can keep the rest, or switch to light work to earn some of it.');
+    }
+  }
+  return { shortDays, shortTotal };
 }
 
 /* ---------- daily spending plan ----------
@@ -597,7 +612,8 @@ function plan(){
   }
   const counts = { work:0, light:0, rest:0 };
   types.forEach(d => counts[d.type]++);
-  return { days:types, needed, gap, capped, planned: types.reduce((s,d)=>s+d.save,0), counts };
+  const opt = addMoneyOptions(types, st);
+  return { days:types, needed, gap, capped, planned: types.reduce((s,d)=>s+d.save,0), counts, shortDays: opt.shortDays, shortTotal: opt.shortTotal };
 }
 
 /* ---------- graphics ---------- */
@@ -625,6 +641,8 @@ function chart(){
   const cols = [];
   for (let i = 0; i < 21; i++){ const k = addDays(start, i); cols.push({ k, v:S(k), kind:'past' }); }
   fc.forEach(d => { if (d.date === t) cols[20] = { k:t, v:d.spoons, lo:d.lo, hi:d.hi, kind:'fc' }; else cols.push({ k:d.date, v:d.spoons, lo:d.lo, hi:d.hi, kind:'fc' }); });
+  chart._cols = cols;
+  chart._cols = cols;
   const W = 720, H = 230, L = 34, R = 10, T = 14, B = 34;
   const cw = (W - L - R) / cols.length, y = v => T + (H - T - B) * (1 - v/10);
   const ns = 'http://www.w3.org/2000/svg';
@@ -648,6 +666,40 @@ function chart(){
     if (d.getDay() === 1 || c.k === t) add('text',{x:L+i*cw+cw/2, y:H-12, 'text-anchor':'middle', 'font-size':11, fill: c.k === t ? 'var(--ink)' : 'var(--muted)', 'font-weight': c.k === t ? 700 : 400}, c.k === t ? 'Today' : WD[d.getDay()] + ' ' + d.getDate());
   });
   return svg;
+}
+
+// A table version of the chart, for people who cannot read the picture.
+function chartTable(){
+  const t = todayKey();
+  const r1 = x => Math.round(x * 10) / 10;
+  const rows = (chart._cols || []).filter(c => c.v != null);
+  const tbl = h('table',{class:'charttable'},
+    h('caption',{class:'sr'}, 'Spoons per day: the last three weeks, then the forecast with its likely range'),
+    h('thead',null, h('tr',null, h('th',{scope:'col'},'Day'), h('th',{scope:'col'},'Spoons (out of 10)'), h('th',{scope:'col'},'Kind'))),
+    h('tbody',null, rows.map(c => {
+      const d = parseKey(c.k);
+      const label = (c.k === t ? 'Today, ' : '') + WD_LONG[d.getDay()] + ' ' + d.getDate();
+      const val = c.kind === 'fc' && c.lo != null ? r1(c.v) + ' (likely ' + r1(c.lo) + ' to ' + r1(c.hi) + ')' : String(r1(c.v));
+      return h('tr',null, h('th',{scope:'row'}, label), h('td',null,val), h('td',null, c.kind === 'fc' ? 'Forecast' : 'Checked in'));
+    })));
+  return h('details',{class:'chartdata'}, h('summary',null,'Show as a table'), tbl);
+}
+
+// A table version of the chart, for people who cannot read the picture.
+function chartTable(){
+  const t = todayKey();
+  const r1 = x => Math.round(x * 10) / 10;
+  const rows = (chart._cols || []).filter(c => c.v != null);
+  const tbl = h('table',{class:'charttable'},
+    h('caption',{class:'sr'}, 'Spoons per day: the last three weeks, then the forecast with its likely range'),
+    h('thead',null, h('tr',null, h('th',{scope:'col'},'Day'), h('th',{scope:'col'},'Spoons (out of 10)'), h('th',{scope:'col'},'Kind'))),
+    h('tbody',null, rows.map(c => {
+      const d = parseKey(c.k);
+      const label = (c.k === t ? 'Today, ' : '') + WD_LONG[d.getDay()] + ' ' + d.getDate();
+      const val = c.kind === 'fc' && c.lo != null ? r1(c.v) + ' (likely ' + r1(c.lo) + ' to ' + r1(c.hi) + ')' : String(r1(c.v));
+      return h('tr',null, h('th',{scope:'row'}, label), h('td',null,val), h('td',null, c.kind === 'fc' ? 'Forecast' : 'Checked in'));
+    })));
+  return h('details',{class:'chartdata'}, h('summary',null,'Show as a table'), tbl);
 }
 
 /* ---------- views ---------- */
@@ -731,7 +783,7 @@ function renderCheckin(){
     ta,
     partialText ? h('p',{class:'parsenote partial'}, partialText) : null,
     h('div',{class:'voicerow'}, voiceBtn, h('button',{class:'btn', id:'parseBtn', 'data-fid':'parse', onclick:()=>parseText(ta.value)}, 'Fill in from my words')),
-    h('div',{class:'chips', 'aria-label':'Quick phrases'}, chips.map((p,i) => h('button',{class:'chip', 'data-fid':'chip-' + i, onclick:()=>{ ta.value = p; renderCheckin._text = p; parseText(p); }}, '“' + p + '”'))),
+    h('div',{class:'chips', role:'group', 'aria-label':'Quick phrases'}, chips.map((p,i) => h('button',{class:'chip', 'data-fid':'chip-' + i, onclick:()=>{ ta.value = p; renderCheckin._text = p; parseText(p); }}, '“' + p + '”'))),
     h('p',{class:'parsenote', id:'parseNote', 'aria-live':'polite'}, renderCheckin._note || '')),
     h('div',{class:'saverow'},
       h('button',{class:'btn primary big', id:'saveBtn', 'data-fid':'save', onclick:saveCheckin}, c ? 'Update today’s check-in' : 'Save today’s check-in'),
@@ -786,7 +838,7 @@ function renderForecast(){
       d.actual ? null : h('p',{class:'range'}, 'Best guess ' + d.spoons + ' spoons, likely between ' + d.lo + ' and ' + d.hi + '.'),
       h('ul',null, d.reasons.map(r => h('li',null,r)))));
   });
-  const chartCard = h('div',{class:'card chartcard'}, h('h3',null,'Your last three weeks and what’s ahead'), h('div',{class:'chartwrap'}, chart()),
+  const chartCard = h('div',{class:'card chartcard'}, h('h3',null,'Your last three weeks and what’s ahead'), h('div',{class:'chartwrap'}, chart()), chartTable(), chartTable(),
     h('div',{class:'legend'}, h('span',null, h('i',{style:'background:var(--brand)'}), 'Checked in'), h('span',null, h('i',{style:'background:var(--brand);opacity:.3;outline:1px dashed var(--brand)'}), 'Forecast, with likely range'), h('span',null, h('i',{style:'background:var(--sun)'}), 'Today')));
   const I = derived.info || { n:0, crashCount:0 };
   const how = h('div',{class:'card how'}, h('h3',null,'How the forecast works'));
@@ -794,7 +846,7 @@ function renderForecast(){
     const o = I.metrics.overall, src = I.metrics.sources || {};
     how.append(
       h('p',null,'A machine-learning model (gradient-boosted quantile regression) predicts each day from your recent check-ins, your weekday rhythm, streaks of strong or low days, and how you usually respond after pushing hard.'),
-      h('p',null,'It was trained on ' + (src.real_people ? src.real_people + ' real and ' : '') + (src.simulated_people || 0) + ' simulated people. On people it had never seen, it was off by ' + o.model_mae.toFixed(1) + ' spoons on average, versus ' + o.usual_level_mae.toFixed(1) + ' for simply guessing their usual level, and its 80% range held the real value ' + Math.round(o.range_coverage * 100) + '% of the time.'));
+      h('p',null,'It was trained on ' + (src.real_people ? src.real_people + ' real and ' : '') + (src.simulated_people || 0) + ' simulated people. On simulated people it had never seen, it was off by ' + o.model_mae.toFixed(1) + ' spoons on average, versus ' + o.usual_level_mae.toFixed(1) + ' for simply guessing their usual level, and its 80% range held the true value ' + Math.round(o.range_coverage * 100) + '% of the time.'));
   } else {
     how.append(h('p',null,'It learns only from your own check-ins: your recent average, your usual level, which weekdays tend to run higher or lower, and whether strong streaks are usually followed by a dip.'));
     if (I.method === 'baseline') how.append(h('p',null,'No machine-learning model has been trained on the server yet, so this uses pattern rules. Run “python manage.py train_forecaster” to switch to the model.'));
@@ -840,10 +892,11 @@ function renderWeek(){
       h('b',null, T.title), money,
       h('span',null, T.note),
       d.actual ? null : h('span',{class:'est'}, d.k >= 3 ? 'Rough estimate' : 'Forecast: ' + d.spoons + '/10'),
-      h('details',null, h('summary',null,'Why?'), h('ul',null, d.why.map(r => h('li',null,r)))),
+      h('details',null, h('summary',null,'Why?', h('span',{class:'sr'},' for ' + WD_LONG[dd.getDay()])), h('ul',null, d.why.map(r => h('li',null,r)))),
       h('div',{class:'acts'},
-        h('button',{class:'linkbtn', 'data-fid':'chg-' + d.date, onclick:()=>setOverride(d.date, next), 'aria-label':'Change ' + WD_LONG[dd.getDay()] + ' to ' + TYPE[next].pill}, 'Change to ' + TYPE[next].pill.toLowerCase()),
-        d.overridden ? h('button',{class:'linkbtn', 'data-fid':'back-' + d.date, onclick:()=>setOverride(d.date, null)}, 'Back to suggestion') : null)));
+        d.option ? h('button',{class:'btn small', 'data-fid':'money-' + d.date, onclick:()=>setOverride(d.date, d.option.type), 'aria-label':'Switch to light work, ' + WD_LONG[dd.getDay()]}, 'Switch to light work') : null,
+        h('button',{class:'linkbtn', 'data-fid':'chg-' + d.date, onclick:()=>setOverride(d.date, next), 'aria-label':'Change to ' + TYPE[next].pill.toLowerCase() + ', ' + WD_LONG[dd.getDay()]}, 'Change to ' + TYPE[next].pill.toLowerCase()),
+        d.overridden ? h('button',{class:'linkbtn', 'data-fid':'back-' + d.date, onclick:()=>setOverride(d.date, null), 'aria-label':'Back to suggestion, ' + WD_LONG[dd.getDay()]}, 'Back to suggestion') : null)));
   });
   return [head, sampleBanner(), bar, legend, buffer, h('h2',{class:'sr'}, 'Day by day plan'), grid];
 }
@@ -996,8 +1049,67 @@ async function undoLastChange(){
 }
 
 /* words -> levels */
+// Offline copy of keyword_parse in backend/core/parsing.py. Keep the two in step
+// (frontend/tests/parse.test.js runs the same sentences as backend/core/test_parsing.py).
+const LP = {
+  negators: new Set(['not','no','never','hardly','without','cannot','neither','cant','dont','isnt','wont','aint']),
+  fillers: new Set(['at','all','so','very','really','feeling','feel','feels','felt','that','too','quite','particularly','exactly','especially','even','actually','truly','any','more','longer','am','is','are','i','im',"i'm",'i’m','it','its',"it's",'it’s','be','been','a','bit']),
+  postNeg: new Set(['छैन','छैनन्','लागेन','chaina','chhaina','lagena']),
+  swaps: [['a great deal of','a lot of'],['great deal of','a lot of'],['great pain','severe pain'],['strong pain','severe pain']],
+  words: {
+    energy: {
+      1: ['exhausted','drained','tired','fatigue','wiped','no energy',"can't get out of bed",'can’t get out of bed','cant get out of bed',"can't get up",'can’t get up','cant get up','bedridden','thakai','thakeko','thaki','sakdina','gale','थाक','थका'],
+      3: ['energetic','full of energy','great','fresh','strong','ramro','fit ','फुर्ती','राम्रो','जोसिलो'],
+      2: ['okay','ok ','fine','so-so','so so','thikai','thik','ठीक']
+    },
+    pain: {
+      1: ['no pain','pain free','pain-free','not in pain','dukhdaina','dukheko chaina','dukhena','mild pain','little pain','slight pain','bit of pain','दुख्दैन','दुखाइ छैन','दुखेको छैन'],
+      2: ['some pain','moderate pain','achy','aching','sore'],
+      3: ['lots of pain','lot of pain','severe','bad pain','really hurts','flare','dukhyo','dukheko','migraine','दुख्यो','दुखेको','दुखाइ','पीडा']
+    },
+    focus: {
+      1: ['brain fog','foggy','buffering',"can't focus",'can’t focus','cant focus','scattered','distracted','dimag chaldaina','ध्यान दिन सक्दिन','दिमाग चल्दैन','ध्यान लाग्दैन'],
+      3: ['sharp','focused','clear head','clear-headed','clear headed','locked in']
+    }
+  },
+  flip: { energy: {1:2, 2:1, 3:1}, pain: {1:2, 2:1, 3:2}, focus: {1:2, 2:2, 3:1} },
+  order: { energy: [1,3,2], pain: [1,2,3], focus: [1,3,2] }
+};
+function lpNegated(before, after){
+  if (after.split(/\s+/).filter(Boolean).slice(0, 2).some(t => LP.postNeg.has(t))) return true;
+  const toks = before.split(/\s+/).filter(Boolean).slice(-6);
+  for (let i = toks.length - 1; i >= 0; i--){
+    const t = toks[i];
+    if (LP.fillers.has(t)) continue;
+    return LP.negators.has(t) || t.endsWith("n't") || t.endsWith('n’t');
+  }
+  return false;
+}
+function lpLevels(clauses, words, flip){
+  const found = new Set();
+  for (const s of clauses){
+    for (const key of Object.keys(words)){
+      const level = Number(key);
+      for (const w of words[key]){
+        let start = 0;
+        for (;;){
+          const i = s.indexOf(' ' + w, start);
+          if (i < 0) break;
+          const j = i + 1 + w.length;
+          found.add(lpNegated(s.slice(0, i), s.slice(j)) ? flip[level] : level);
+          start = i + 1;
+        }
+      }
+    }
+  }
+  return found;
+}
 function localParse(text){
-  const s = ' ' + text.toLowerCase().replace(/[^a-z\u0900-\u097f\s/-]/g,' ').replace(/\s+/g,' ') + ' ';
+  let t = text.toLowerCase();
+  LP.swaps.forEach(([a, b]) => { t = t.split(a).join(b); });
+  const clean = c => ' ' + c.replace(/[^a-z\u0900-\u097f\s/'’-]/g,' ').replace(/\s+/g,' ').trim() + ' ';
+  const s = clean(t);
+  const clauses = t.split(/[,.;:!?\n]|\bbut\b|\band\b|\bthough\b/).filter(c => c && c.trim()).map(clean);
   const out = {};
   const direct = (field) => {
     let m = s.match(new RegExp('(high|medium|mid|moderate|low|little|lots of|a lot of)\\s+(?:of\\s+)?' + field));
@@ -1006,22 +1118,13 @@ function localParse(text){
     return m ? m[1] : null;
   };
   const map = w => ({high:3,'lots of':3,'a lot of':3,medium:2,mid:2,moderate:2,low:1,little:1})[w];
-  const has = arr => arr.some(w => s.includes(' ' + w));
-  ['energy','pain','focus'].forEach(f => { const d = direct(f); if (d) out[f] = map(d); });
-  if (out.energy == null){
-    if (has(['exhausted','drained','tired','fatigue','wiped','no energy','thakai','thakeko','thaki','sakdina','gale'])) out.energy = 1;
-    else if (has(['energetic','full of energy','great','fresh','strong','ramro','fit '])) out.energy = 3;
-    else if (has(['okay','ok ','fine','so-so','so so','thikai','thik'])) out.energy = 2;
-  }
-  if (out.pain == null){
-    if (has(['no pain','pain free','pain-free','not in pain','dukhdaina','mild pain','little pain','slight pain','bit of pain'])) out.pain = 1;
-    else if (has(['some pain','moderate pain','achy','aching','sore'])) out.pain = 2;
-    else if (has(['lots of pain','lot of pain','severe','bad pain','really hurts','flare','dukhyo','dukheko','migraine'])) out.pain = 3;
-  }
-  if (out.focus == null){
-    if (has(['brain fog','foggy','buffering','can t focus','cant focus','can’t focus','scattered','distracted','dimag chaldaina'])) out.focus = 1;
-    else if (has(['sharp','focused','clear head','clear-headed','clear headed','locked in'])) out.focus = 3;
-  }
+  const fields = ['energy','pain','focus'];
+  fields.forEach(f => { const d = direct(f); if (d) out[f] = map(d); });
+  fields.forEach(f => {
+    if (out[f] != null) return;
+    const found = lpLevels(clauses, LP.words[f], LP.flip[f]);
+    for (const lvl of LP.order[f]){ if (found.has(lvl)){ out[f] = lvl; break; } }
+  });
   return out;
 }
 async function aiParse(text){
@@ -1360,6 +1463,8 @@ function openSettings(){
   $('#sName').value = st.name;
   $('#confirmClear').hidden = true;
   $('#emailField').hidden = !(API.on && API.user); $('#sEmail').value = st.email || '';
+  $('#acctBox').hidden = !(API.on && API.user && !DEMO);
+  $('#confirmDelete').hidden = true; $('#delPass').value = ''; $('#delError').textContent = '';
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open','');
 }
 function closeSettings(){ if (dlg.open) dlg.close ? dlg.close() : dlg.removeAttribute('open'); }
@@ -1423,6 +1528,18 @@ $('#loadSample').addEventListener('click', () => DEMO ? exitDemo() : enterDemo()
 $('#askClear').addEventListener('click', () => { $('#confirmClear').hidden = false; $('#doClear').focus(); });
 $('#keepData').addEventListener('click', () => { $('#confirmClear').hidden = true; });
 $('#doClear').addEventListener('click', clearAll);
+$('#askDelete').addEventListener('click', () => { $('#confirmDelete').hidden = false; $('#delPass').focus(); });
+$('#keepAccount').addEventListener('click', () => { $('#confirmDelete').hidden = true; $('#delPass').value = ''; $('#delError').textContent = ''; });
+$('#doDelete').addEventListener('click', async () => {
+  const btn = $('#doDelete'), pass = $('#delPass').value;
+  if (!pass){ $('#delError').textContent = 'Type your password first.'; $('#delPass').focus(); return; }
+  btn.disabled = true;
+  try{ await api('/api/auth/delete/', { method:'POST', body:{ password: pass } }); }
+  catch(e){ $('#delError').textContent = e.message; btn.disabled = false; $('#delPass').focus(); return; }
+  btn.disabled = false;
+  await signOut();
+  toast('Your account was deleted.');
+});
 
 /* ---------- boot ---------- */
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));

@@ -35,6 +35,10 @@
 </header>
 
 <main id="main" tabindex="-1"><p style="color:var(--ink-soft)">Loading…</p></main>
+<footer style="max-width:60rem;margin:24px auto;padding:0 16px 24px;font-size:.9rem;color:var(--ink-soft)">
+<p><strong>Prototype.</strong> Spoon Bank's forecasts were trained on simulated people, not real patients. It is not medical or financial advice.</p>
+<p>If Claude reading is switched on for this server, the words you type under "how you feel" are sent to Anthropic to be read. Voice input uses your browser's speech service, which may send audio online.</p>
+</footer>
 
 <dialog id="settings" aria-labelledby="setTitle">
   <h2 id="setTitle">Settings</h2>
@@ -49,6 +53,18 @@
   <div class="confirmbox" id="confirmClear" hidden>
     <p style="margin:0 0 8px">This deletes every check-in and setting.</p>
     <div class="row"><button class="btn danger" id="doClear">Delete everything</button><button class="btn" id="keepData">Keep my data</button></div>
+  </div>
+  <div id="acctBox" hidden>
+    <hr class="divider">
+    <h3 style="margin:0 0 6px">Your data</h3>
+    <p style="margin:0 0 10px;color:var(--ink-soft);font-size:.92rem">Download everything stored about you, or delete your account for good. Your money details download as scrambled text, because only your password can open them.</p>
+    <div class="row"><a class="btn" id="exportData" href="/api/auth/export/" download style="text-decoration:none">Download my data</a><button class="btn danger" id="askDelete">Delete my account</button></div>
+    <div class="confirmbox" id="confirmDelete" hidden>
+      <p style="margin:0 0 8px">This permanently deletes your account, check-ins and settings. It can’t be undone.</p>
+      <div class="field"><label for="delPass">Type your password to confirm</label><input id="delPass" type="password" autocomplete="current-password"></div>
+      <p id="delError" role="alert" style="margin:0 0 8px;font-weight:700"></p>
+      <div class="row"><button class="btn danger" id="doDelete">Delete my account for good</button><button class="btn" id="keepAccount">Keep my account</button></div>
+    </div>
   </div>
 </dialog>
 
