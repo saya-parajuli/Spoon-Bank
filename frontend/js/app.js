@@ -641,6 +641,8 @@ function chart(){
   const cols = [];
   for (let i = 0; i < 21; i++){ const k = addDays(start, i); cols.push({ k, v:S(k), kind:'past' }); }
   fc.forEach(d => { if (d.date === t) cols[20] = { k:t, v:d.spoons, lo:d.lo, hi:d.hi, kind:'fc' }; else cols.push({ k:d.date, v:d.spoons, lo:d.lo, hi:d.hi, kind:'fc' }); });
+  chart._cols = cols;
+  chart._cols = cols;
   const W = 720, H = 230, L = 34, R = 10, T = 14, B = 34;
   const cw = (W - L - R) / cols.length, y = v => T + (H - T - B) * (1 - v/10);
   const ns = 'http://www.w3.org/2000/svg';
@@ -664,6 +666,40 @@ function chart(){
     if (d.getDay() === 1 || c.k === t) add('text',{x:L+i*cw+cw/2, y:H-12, 'text-anchor':'middle', 'font-size':11, fill: c.k === t ? 'var(--ink)' : 'var(--muted)', 'font-weight': c.k === t ? 700 : 400}, c.k === t ? 'Today' : WD[d.getDay()] + ' ' + d.getDate());
   });
   return svg;
+}
+
+// A table version of the chart, for people who cannot read the picture.
+function chartTable(){
+  const t = todayKey();
+  const r1 = x => Math.round(x * 10) / 10;
+  const rows = (chart._cols || []).filter(c => c.v != null);
+  const tbl = h('table',{class:'charttable'},
+    h('caption',{class:'sr'}, 'Spoons per day: the last three weeks, then the forecast with its likely range'),
+    h('thead',null, h('tr',null, h('th',{scope:'col'},'Day'), h('th',{scope:'col'},'Spoons (out of 10)'), h('th',{scope:'col'},'Kind'))),
+    h('tbody',null, rows.map(c => {
+      const d = parseKey(c.k);
+      const label = (c.k === t ? 'Today, ' : '') + WD_LONG[d.getDay()] + ' ' + d.getDate();
+      const val = c.kind === 'fc' && c.lo != null ? r1(c.v) + ' (likely ' + r1(c.lo) + ' to ' + r1(c.hi) + ')' : String(r1(c.v));
+      return h('tr',null, h('th',{scope:'row'}, label), h('td',null,val), h('td',null, c.kind === 'fc' ? 'Forecast' : 'Checked in'));
+    })));
+  return h('details',{class:'chartdata'}, h('summary',null,'Show as a table'), tbl);
+}
+
+// A table version of the chart, for people who cannot read the picture.
+function chartTable(){
+  const t = todayKey();
+  const r1 = x => Math.round(x * 10) / 10;
+  const rows = (chart._cols || []).filter(c => c.v != null);
+  const tbl = h('table',{class:'charttable'},
+    h('caption',{class:'sr'}, 'Spoons per day: the last three weeks, then the forecast with its likely range'),
+    h('thead',null, h('tr',null, h('th',{scope:'col'},'Day'), h('th',{scope:'col'},'Spoons (out of 10)'), h('th',{scope:'col'},'Kind'))),
+    h('tbody',null, rows.map(c => {
+      const d = parseKey(c.k);
+      const label = (c.k === t ? 'Today, ' : '') + WD_LONG[d.getDay()] + ' ' + d.getDate();
+      const val = c.kind === 'fc' && c.lo != null ? r1(c.v) + ' (likely ' + r1(c.lo) + ' to ' + r1(c.hi) + ')' : String(r1(c.v));
+      return h('tr',null, h('th',{scope:'row'}, label), h('td',null,val), h('td',null, c.kind === 'fc' ? 'Forecast' : 'Checked in'));
+    })));
+  return h('details',{class:'chartdata'}, h('summary',null,'Show as a table'), tbl);
 }
 
 /* ---------- views ---------- */
@@ -747,7 +783,7 @@ function renderCheckin(){
     ta,
     partialText ? h('p',{class:'parsenote partial'}, partialText) : null,
     h('div',{class:'voicerow'}, voiceBtn, h('button',{class:'btn', id:'parseBtn', 'data-fid':'parse', onclick:()=>parseText(ta.value)}, 'Fill in from my words')),
-    h('div',{class:'chips', 'aria-label':'Quick phrases'}, chips.map((p,i) => h('button',{class:'chip', 'data-fid':'chip-' + i, onclick:()=>{ ta.value = p; renderCheckin._text = p; parseText(p); }}, '“' + p + '”'))),
+    h('div',{class:'chips', role:'group', 'aria-label':'Quick phrases'}, chips.map((p,i) => h('button',{class:'chip', 'data-fid':'chip-' + i, onclick:()=>{ ta.value = p; renderCheckin._text = p; parseText(p); }}, '“' + p + '”'))),
     h('p',{class:'parsenote', id:'parseNote', 'aria-live':'polite'}, renderCheckin._note || '')),
     h('div',{class:'saverow'},
       h('button',{class:'btn primary big', id:'saveBtn', 'data-fid':'save', onclick:saveCheckin}, c ? 'Update today’s check-in' : 'Save today’s check-in'),
@@ -802,7 +838,7 @@ function renderForecast(){
       d.actual ? null : h('p',{class:'range'}, 'Best guess ' + d.spoons + ' spoons, likely between ' + d.lo + ' and ' + d.hi + '.'),
       h('ul',null, d.reasons.map(r => h('li',null,r)))));
   });
-  const chartCard = h('div',{class:'card chartcard'}, h('h3',null,'Your last three weeks and what’s ahead'), h('div',{class:'chartwrap'}, chart()),
+  const chartCard = h('div',{class:'card chartcard'}, h('h3',null,'Your last three weeks and what’s ahead'), h('div',{class:'chartwrap'}, chart()), chartTable(), chartTable(),
     h('div',{class:'legend'}, h('span',null, h('i',{style:'background:var(--brand)'}), 'Checked in'), h('span',null, h('i',{style:'background:var(--brand);opacity:.3;outline:1px dashed var(--brand)'}), 'Forecast, with likely range'), h('span',null, h('i',{style:'background:var(--sun)'}), 'Today')));
   const I = derived.info || { n:0, crashCount:0 };
   const how = h('div',{class:'card how'}, h('h3',null,'How the forecast works'));
@@ -856,11 +892,11 @@ function renderWeek(){
       h('b',null, T.title), money,
       h('span',null, T.note),
       d.actual ? null : h('span',{class:'est'}, d.k >= 3 ? 'Rough estimate' : 'Forecast: ' + d.spoons + '/10'),
-      h('details',null, h('summary',null,'Why?'), h('ul',null, d.why.map(r => h('li',null,r)))),
+      h('details',null, h('summary',null,'Why?', h('span',{class:'sr'},' for ' + WD_LONG[dd.getDay()])), h('ul',null, d.why.map(r => h('li',null,r)))),
       h('div',{class:'acts'},
         d.option ? h('button',{class:'btn small', 'data-fid':'money-' + d.date, onclick:()=>setOverride(d.date, d.option.type), 'aria-label':'Switch to light work, ' + WD_LONG[dd.getDay()]}, 'Switch to light work') : null,
-        h('button',{class:'linkbtn', 'data-fid':'chg-' + d.date, onclick:()=>setOverride(d.date, next), 'aria-label':'Change ' + WD_LONG[dd.getDay()] + ' to ' + TYPE[next].pill}, 'Change to ' + TYPE[next].pill.toLowerCase()),
-        d.overridden ? h('button',{class:'linkbtn', 'data-fid':'back-' + d.date, onclick:()=>setOverride(d.date, null)}, 'Back to suggestion') : null)));
+        h('button',{class:'linkbtn', 'data-fid':'chg-' + d.date, onclick:()=>setOverride(d.date, next), 'aria-label':'Change to ' + TYPE[next].pill.toLowerCase() + ', ' + WD_LONG[dd.getDay()]}, 'Change to ' + TYPE[next].pill.toLowerCase()),
+        d.overridden ? h('button',{class:'linkbtn', 'data-fid':'back-' + d.date, onclick:()=>setOverride(d.date, null), 'aria-label':'Back to suggestion, ' + WD_LONG[dd.getDay()]}, 'Back to suggestion') : null)));
   });
   return [head, sampleBanner(), bar, legend, buffer, h('h2',{class:'sr'}, 'Day by day plan'), grid];
 }
