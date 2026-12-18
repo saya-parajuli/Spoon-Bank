@@ -381,7 +381,7 @@ function renderUnlock(){
     } catch(ex){ err.textContent = ex.message; submit.disabled = false; submit.textContent = 'Unlock'; pass.focus(); }
   }},
     h('h2',{style:'margin:0 0 6px'}, '🔒 Unlock your money details'),
-    h('p',{style:'margin:0 0 14px;color:var(--ink-soft)'}, 'Your earnings and savings are encrypted with your password, so only you can see them. Not even the Spoon Bank team can. Enter your password once to open them on this device.'),
+    h('p',{style:'margin:0 0 14px;color:var(--ink-soft)'}, 'Your earnings and savings are encrypted with your password, so the database and admin pages hold only scrambled text. Enter your password once to open them on this device.'),
     h('div',{class:'field'}, h('label',{for:'uPass'}, 'Password'), pass),
     err,
     h('div',{class:'row', style:'gap:14px'}, submit, h('button',{class:'linkbtn', type:'button', onclick: () => signOut()}, 'Sign out')),
@@ -734,7 +734,7 @@ function renderForecast(){
     const o = I.metrics.overall, src = I.metrics.sources || {};
     how.append(
       h('p',null,'A machine-learning model (gradient-boosted quantile regression) predicts each day from your recent check-ins, your weekday rhythm, streaks of strong or low days, and how you usually respond after pushing hard.'),
-      h('p',null,'It was trained on ' + (src.real_people ? src.real_people + ' real and ' : '') + (src.simulated_people || 0) + ' simulated people. On people it had never seen, it was off by ' + o.model_mae.toFixed(1) + ' spoons on average, versus ' + o.usual_level_mae.toFixed(1) + ' for simply guessing their usual level, and its 80% range held the real value ' + Math.round(o.range_coverage * 100) + '% of the time.'));
+      h('p',null,'It was trained on ' + (src.real_people ? src.real_people + ' real and ' : '') + (src.simulated_people || 0) + ' simulated people. On simulated people it had never seen, it was off by ' + o.model_mae.toFixed(1) + ' spoons on average, versus ' + o.usual_level_mae.toFixed(1) + ' for simply guessing their usual level, and its 80% range held the true value ' + Math.round(o.range_coverage * 100) + '% of the time.'));
   } else {
     how.append(h('p',null,'It learns only from your own check-ins: your recent average, your usual level, which weekdays tend to run higher or lower, and whether strong streaks are usually followed by a dip.'));
     if (I.method === 'baseline') how.append(h('p',null,'No machine-learning model has been trained on the server yet, so this uses pattern rules. Run “python manage.py train_forecaster” to switch to the model.'));
