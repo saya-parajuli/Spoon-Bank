@@ -15,7 +15,7 @@ require(path.join(__dirname, '..', 'js', 'i18n-ne.js'));
 require(path.join(__dirname, '..', 'js', 'i18n.js'));
 
 // English words that may stay as they are inside Nepali text
-const KEEP = /Spoon Bank|Claude|Anthropic|gradient-boosted quantile regression|python manage\.py train_forecaster|Asha|Maya/g;
+const KEEP = /Spoon Bank|NVDA|TalkBack|VoiceOver|Google|Claude|Anthropic|gradient-boosted quantile regression|python manage\.py train_forecaster|Asha|Maya/g;
 const stillEnglish = s => /[A-Za-z]{2,}/.test(s.replace(KEEP, ''));
 
 const MESSAGES = [
@@ -50,6 +50,10 @@ const MESSAGES = [
   'Enter an amount, or tap Skip.', 'This day already has 30 expenses, or the amount is invalid.', 'Expense added', 'Expense deleted',
   'Over by NPR 250', 'Enter an amount from NPR 0 to NPR 100,000,000.', 'Delete expense, NPR 250',
   'Afternoon NPR 220 · Evening NPR 180', ' · NPR 250 spent',
+  'Your account was deleted.', 'Read aloud', 'Stop reading', 'Read this screen aloud', 'Reading speed', 'Read messages aloud automatically',
+  'Using a Hindi voice, because this device has no Nepali voice.', 'Reading aloud isn’t available in this browser.',
+  'This device has no Nepali voice, so reading may sound wrong. You can add one in your device’s text-to-speech settings.', 'Voice: Google हिन्दी',
+  'The 🔊 button reads the current screen aloud. If you use a screen reader such as NVDA, TalkBack or VoiceOver, you don’t need it: the app works with your screen reader directly.', 'You haven’t logged yesterday’s spending yet.', 'Open Money', 'Your money details',
   'Hard-day savings buffer: NPR 1,500 · covers 1 hard day', 'Money – Spoon Bank', 'Money (demo) – Spoon Bank',
   'Expenses – Spoon Bank', 'Expenses (demo) – Spoon Bank',
   'In Maya’s demo you can look around Money, but amounts can’t be changed.', 'Check-in, Forecast, Week plan and Money are always here.', 'Thank you! Your feedback was sent.', 'All data cleared', 'Exit the demo first. The demo doesn’t change your data.',
