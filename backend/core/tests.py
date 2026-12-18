@@ -332,9 +332,11 @@ class PrivateMoneyTests(ApiTestCase):
         today = timezone.localdate()
         expenses = [{"id": "x" * 36, "amount": 100_000_000, "note": "n" * 40} for _ in range(30)]
         payload = {
-            "dailyEarn": 100_000_000, "billsGoal": 100_000_000, "buffer": 100_000_000,
+            "dailyEarn": 100_000_000, "dailyEarnLow": 99_000_000,
+            "medication": 100_000_000, "therapy": 100_000_000, "transport": 100_000_000,
+            "billsGoal": 100_000_000, "buffer": 100_000_000,
             "dailyBudget": 100_000_000,
-            "spent": {(today - timedelta(days=i)).isoformat(): 100_000_000 for i in range(14)},
+            "spent": {(today - timedelta(days=i)).isoformat(): 100_000_000 for i in range(30)},
             "items": {
                 (today - timedelta(days=1)).isoformat(): expenses,
                 today.isoformat(): expenses,

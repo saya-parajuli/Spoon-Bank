@@ -20,7 +20,7 @@ from .parsing import parse_checkin
 from .sample import maya_checkins
 
 TYPES = {"work", "light", "rest"}
-# Fits 60 itemised expenses with 40-character notes, 14 daily totals, and AES-GCM/base64 overhead.
+# Fits 60 itemised expenses with 40-character notes, 30 daily totals, runway fields, and AES-GCM/base64 overhead.
 MAX_MONEY_BOX_CHARS = 20_000
 
 

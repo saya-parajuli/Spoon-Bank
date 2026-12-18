@@ -50,7 +50,7 @@ function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add
 
 /* ---------- state ---------- */
 const LKEY = 'spoonbank:v1';
-const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, buffer:0, dailyBudget:0, spent:{}, items:{}, overrides:{}, showGentleSuggestions:GentleSuggestions.DEFAULT_ENABLED, gentleSuggestionsDismissed:'', sample:false, updatedAt:0});
+const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, dailyEarnLow:0, medication:0, therapy:0, transport:0, buffer:0, dailyBudget:0, spent:{}, items:{}, overrides:{}, showGentleSuggestions:GentleSuggestions.DEFAULT_ENABLED, gentleSuggestionsDismissed:'', sample:false, updatedAt:0});
 let state = { checkins:{}, settings: defaultSettings() };
 const undoStack = [];
 let undoBusy = false;
@@ -75,7 +75,7 @@ function cleanSettings(o){
   if (o.overrides && typeof o.overrides === 'object') for (const k in o.overrides){ if (/^\d{4}-\d{2}-\d{2}$/.test(k) && ['work','light','rest'].includes(o.overrides[k])) ov[k] = o.overrides[k]; }
   const dismissed = typeof o.gentleSuggestionsDismissed === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.gentleSuggestionsDismissed)
     ? o.gentleSuggestionsDismissed : '';
-  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), dailyBudget: num(o.dailyBudget, 0), spent: cleanSpent(o.spent), items: cleanItems(o.items), overrides: ov, showGentleSuggestions: o.showGentleSuggestions === true, gentleSuggestionsDismissed: dismissed, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
+  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), dailyEarnLow: num(o.dailyEarnLow, 0), medication: num(o.medication, 0), therapy: num(o.therapy, 0), transport: num(o.transport, 0), buffer: num(o.buffer, 0), dailyBudget: num(o.dailyBudget, 0), spent: cleanSpent(o.spent), items: cleanItems(o.items), overrides: ov, showGentleSuggestions: o.showGentleSuggestions === true, gentleSuggestionsDismissed: dismissed, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
 }
 function loadLocal(){
   try{
@@ -211,11 +211,11 @@ async function loadAccountData(){
 }
 async function apiPutSettings(){
   if (!MONEY.key){ MONEY.locked = true; render(); return false; }
-  const { dailyEarn, billsGoal, buffer, dailyBudget, spent, items, ...rest } = state.settings;
+  const { dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, spent, items, ...rest } = state.settings;
   try{
-    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, buffer, dailyBudget, spent, items }) };
+    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, spent, items }) };
     const s = await api('/api/settings/?' + tq(), { method:'PUT', body });
-    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, buffer, dailyBudget, spent, items };
+    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, spent, items };
     MONEY.box = s.moneyBox || ''; setSync('server'); return true;
   }catch(e){ toast(e.message); setSync('error'); return false; }
 }
@@ -371,6 +371,10 @@ function setMoney(m){
   const d = defaultSettings(), num = (v, def) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : def; };
   state.settings.dailyEarn = num(m && m.dailyEarn, d.dailyEarn);
   state.settings.billsGoal = num(m && m.billsGoal, d.billsGoal);
+  state.settings.dailyEarnLow = num(m && m.dailyEarnLow, 0);
+  state.settings.medication = num(m && m.medication, 0);
+  state.settings.therapy = num(m && m.therapy, 0);
+  state.settings.transport = num(m && m.transport, 0);
   state.settings.buffer = num(m && m.buffer, 0);
   state.settings.dailyBudget = num(m && m.dailyBudget, 0);
   state.settings.spent = cleanSpent(m && m.spent);
@@ -424,7 +428,7 @@ function renderUnlock(){
 // here, because only this browser can read the person's money details.
 function applyMoney(P, st){
   if (!P) return P;
-  const earn = st.dailyEarn, days = P.days.map(d => ({ ...d }));
+  const earn = Runway.restDayCost(st), days = P.days.map(d => ({ ...d }));
   const r100 = x => Math.round(x / 100) * 100;
   const hard = days.reduce((s, x) => s + (x.type === 'rest' ? 1 : (x.pLow || 0) * (x.type === 'light' ? 0.6 : 1)), 0);
   const needed = r100(hard * earn), gap = Math.max(0, needed - st.buffer);
@@ -626,7 +630,7 @@ function plan(){
     if (ov && ov !== type){ type = ov; why.push('You changed this from “' + TYPE[suggested].pill + '”.'); }
     types.push({ ...d, type, suggested, overridden: !!(ov && ov !== suggested), why: why.concat(d.reasons) });
   }
-  const earn = st.dailyEarn;
+  const earn = Runway.restDayCost(st);
   const HW = CONFIG.hardDayChance;
   const hardW = d => d.type === 'rest' ? HW.rest : d.type === 'light' ? (d.conf === 'uncertain' ? HW.uncertainLight : HW.light) : HW.work;
   const hard = types.reduce((s,d)=>s+hardW(d),0);
@@ -931,10 +935,10 @@ function renderWeek(){
   const bar = h('div',{class:'weekbar', role:'img', 'aria-label': P.counts.work + ' work days, ' + P.counts.light + ' light days, ' + P.counts.rest + ' rest days'},
     h('span',{class:'wk-work', style:'flex:' + P.counts.work}), h('span',{class:'wk-light', style:'flex:' + P.counts.light}), h('span',{class:'wk-rest', style:'flex:' + P.counts.rest}));
   const legend = h('div',{class:'legend'}, h('span',null, h('i',{class:'wk-work'}), 'Work (' + P.counts.work + 'd)'), h('span',null, h('i',{class:'wk-light'}), 'Light (' + P.counts.light + 'd)'), h('span',null, h('i',{class:'wk-rest'}), 'Rest (' + P.counts.rest + 'd)'), h('span',null, 'Saving ' + npr(P.planned) + ' this week'), (derived.info && derived.info.planMethod) ? h('span',null, derived.info.planMethod) : null);
-  const hardDays = st.dailyEarn ? Math.floor(st.buffer / st.dailyEarn) : 0;
+  const RW = Runway.runway(st);
   const t = todayKey();
   const buffer = h('p',{class:'bufline'},
-    'Hard-day savings buffer: ' + npr(st.buffer) + ' · covers ' + hardDays + ' hard day' + (hardDays === 1 ? '' : 's'),
+    'Hard-day savings buffer: ' + npr(st.buffer) + ' · covers ' + coverText(RW),
     h('button',{class:'linkbtn', 'data-fid':'open-money', onclick: () => go('money')}, 'Open Money'));
   const grid = h('div',{class:'days'});
   P.days.forEach(d => {
@@ -1013,10 +1017,14 @@ function renderExpenses(){
 }
 /* ---------- Money tab: every money prompt and setting in one place ---------- */
 const moneyDraft = {}; // what's typed in the money fields, kept while the screen redraws
+function coverText(RW){
+  const lo = RW.fewestRestDays, hi = RW.mostRestDays;
+  return hi > lo ? lo + ' to ' + hi + ' hard days' : lo + ' hard day' + (lo === 1 ? '' : 's');
+}
 function bufferCard(P){
   const st = state.settings;
   const pct = st.billsGoal ? Math.min(100, Math.round(st.buffer / st.billsGoal * 100)) : 0;
-  const hardDays = st.dailyEarn ? Math.floor(st.buffer / st.dailyEarn) : 0;
+  const RW = Runway.runway(st), ranged = RW.mostRestDays > RW.fewestRestDays;
   const status = !P ? null
     : P.gap === 0 ? h('span',{class:'ok'}, 'Buffer could cover this week’s possible hard days')
     : P.capped ? h('span',{class:'warn'}, 'This week may not cover the full buffer gap. You can adjust the plan or buffer.')
@@ -1036,7 +1044,8 @@ function bufferCard(P){
       h('h2',{id:'bufTitle', class:'cardtitle'}, 'Hard-day savings buffer'),
       h('p',{class:'amt'}, npr(st.buffer), h('span',{class:'of'}, ' of ' + npr(st.billsGoal) + ' rent & bills goal (' + pct + '%)')),
       h('div',{class:'progress', role:'progressbar', 'aria-valuemin':'0', 'aria-valuemax':'100', 'aria-valuenow':String(pct), 'aria-label':'Buffer progress'}, h('i',{style:'width:' + pct + '%'})),
-      h('div',{style:'font-size:.9rem;margin-bottom:6px'}, 'Covers ' + hardDays + ' hard day' + (hardDays === 1 ? '' : 's') + ' at ' + npr(st.dailyEarn) + '/day'),
+      h('div',{style:'font-size:.9rem;margin-bottom:6px'}, 'Covers ' + coverText(RW) + ' at ' + (ranged ? npr(RW.restDayCostLow) + ' to ' + npr(RW.restDayCost) : npr(st.dailyEarn)) + '/day'),
+      RW.monthlyMustPay > st.billsGoal ? h('div',{style:'font-size:.9rem;margin-bottom:6px'}, 'Covers about ' + RW.essentialDays + ' day' + (RW.essentialDays === 1 ? '' : 's') + ' of essentials (bills, medication, therapy, transport)') : null,
       status),
     adjust);
 }
@@ -1053,6 +1062,10 @@ function moneyDetails(){
     field('mEarn', 'earn', 'What you earn on a full work day (NPR)', 'A hard day costs about this much, so it helps size your buffer.', '100', st.dailyEarn),
     field('mGoal', 'goal', 'Monthly rent & bills (NPR)', 'Your buffer goal and fallback for the daily allowance.', '500', st.billsGoal),
     field('mBudget', 'budget', 'Daily spending allowance (NPR)', 'Leave empty or enter 0 to use monthly bills ÷ 30.', '10', st.dailyBudget || ''),
+    field('mEarnLow', 'earnLow', 'What you earn on a bad week, per day (NPR)', 'Optional. Must be lower than your full-day earnings. It shows a range of hard days your buffer covers.', '100', st.dailyEarnLow || ''),
+    field('mMed', 'med', 'Monthly medication (NPR)', 'Optional. Counted with your bills, not with the cost of a rest day.', '100', st.medication || ''),
+    field('mTher', 'ther', 'Monthly therapy or treatment (NPR)', 'Optional. Counted with your bills.', '100', st.therapy || ''),
+    field('mTrans', 'trans', 'Monthly transport for care (NPR)', 'Optional. Counted with your bills.', '100', st.transport || ''),
     h('p',{class:'moneynote'}, API.on && API.user
       ? '🔒 Only you can see these amounts. They’re encrypted with your password before they leave this device.'
       : 'Saved only on this device.'),
@@ -1070,8 +1083,12 @@ async function saveMoneySettings(){
   st.dailyEarn = amount('earn', st.dailyEarn);
   st.billsGoal = amount('goal', st.billsGoal);
   st.dailyBudget = amount('budget', st.dailyBudget);
+  st.dailyEarnLow = amount('earnLow', st.dailyEarnLow);
+  st.medication = amount('med', st.medication);
+  st.therapy = amount('ther', st.therapy);
+  st.transport = amount('trans', st.transport);
   if (!await saveUndoableSettings(before, 'money settings')) return;
-  delete moneyDraft.earn; delete moneyDraft.goal; delete moneyDraft.budget;
+  delete moneyDraft.earn; delete moneyDraft.goal; delete moneyDraft.budget; delete moneyDraft.earnLow; delete moneyDraft.med; delete moneyDraft.ther; delete moneyDraft.trans;
   toast('Money settings saved'); await refresh();
 }
 function renderMoney(){

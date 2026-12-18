@@ -365,8 +365,15 @@ window.NE = {
  "🔒 Only you can see these amounts. They’re encrypted with your password before they leave this device.": "🔒 यी रकम तपाईंले मात्र देख्न सक्नुहुन्छ। यो उपकरणबाट जानुअघि तपाईंकै पासवर्डले गोप्य बनाइन्छन्।",
  "What you earn on a full work day (NPR)": "पूरा कामको दिनमा तपाईंको कमाइ (रु.)",
  "A hard day costs about this much, so it helps size your buffer.": "कठिन दिनमा करिब यति नोक्सान हुन्छ, त्यसैले बचत कोष कति चाहिन्छ भन्ने थाहा हुन्छ।",
+ "What you earn on a bad week, per day (NPR)": "खराब हप्तामा प्रति दिनको कमाइ (रु.)",
+ "Optional. Must be lower than your full-day earnings. It shows a range of hard days your buffer covers.": "ऐच्छिक। पूरा कामको दिनको कमाइभन्दा कम हुनुपर्छ। यसले तपाईंको बचत कोषले कति कठिन दिन धान्छ भन्ने दायरा देखाउँछ।",
  "Monthly rent & bills (NPR)": "मासिक भाडा र बिल (रु.)",
  "Your buffer goal and fallback for the daily allowance.": "तपाईंको बचत कोषको लक्ष्य, र दैनिक खर्च सीमा नभए त्यसको सट्टा।",
+ "Monthly medication (NPR)": "मासिक औषधि (रु.)",
+ "Optional. Counted with your bills, not with the cost of a rest day.": "ऐच्छिक। आरामको दिनको खर्चमा होइन, तपाईंका बिलसँगै गनिन्छ।",
+ "Monthly therapy or treatment (NPR)": "मासिक थेरापी वा उपचार (रु.)",
+ "Optional. Counted with your bills.": "ऐच्छिक। तपाईंका बिलसँगै गनिन्छ।",
+ "Monthly transport for care (NPR)": "उपचारका लागि मासिक यातायात (रु.)",
  "Daily spending allowance (NPR)": "दैनिक खर्च सीमा (रु.)",
  "Leave empty or enter 0 to use monthly bills ÷ 30.": "मासिक बिल ÷ 30 प्रयोग गर्न खाली छोड्नुहोस् वा 0 लेख्नुहोस्।",
  "Save money settings": "पैसाको सेटिङ सेभ गर्नुहोस्",
@@ -520,4 +527,9 @@ window.NE_PATTERNS.push(
   [new RegExp("^(\\d+) work days, (\\d+) light days, (\\d+) rest days$"), "$1 दिन काम, $2 दिन हल्का, $3 दिन आराम"],
   [new RegExp("^remaining from (NPR [\\d,]+) today \\((.+)\\)$"), "आजको $1 मध्ये बाँकी ($2)"],
   [new RegExp("^([+−]) (NPR [\\d,]+) from recent days$"), "हालका दिनबाट $1 $2"]
+);
+window.NE_PATTERNS.push(
+  [new RegExp("^Hard-day savings buffer: (NPR [\\d,]+) · covers (\\d+) to (\\d+) hard days$"), "कठिन दिनको बचत कोष: $1 · $2 देखि $3 कठिन दिन धान्छ"],
+  [new RegExp("^Covers (\\d+) to (\\d+) hard days at (NPR [\\d,]+) to (NPR [\\d,]+)/day$"), "दैनिक $3 देखि $4 का दरले $1 देखि $2 कठिन दिन धान्छ"],
+  [new RegExp("^Covers about (\\d+) days? of essentials \\(bills, medication, therapy, transport\\)$"), "अत्यावश्यक खर्च (बिल, औषधि, थेरापी, यातायात) करिब $1 दिन धान्छ"]
 );
