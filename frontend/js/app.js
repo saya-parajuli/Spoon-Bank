@@ -532,7 +532,7 @@ function budgetCard(){
   const { plan:P } = live;
   const adj = P.adjust === 0 ? 'on track' : (P.adjust > 0 ? '+ ' : '− ') + npr(Math.abs(P.adjust)) + ' from recent days';
   return h('div',{class:'card'},
-    h('h3',{style:'margin:0 0 6px'}, 'Today’s spending plan'),
+    h('h2',{class:'cardtitle'}, 'Today’s spending plan'),
     h('p',{class:'amt', style:'margin:0'}, remainingLabel(live.remaining), h('span',{class:'of'}, ' remaining from ' + npr(P.budget) + ' today (' + adj + ')')),
     h('p',{style:'margin:8px 0 0'}, 'Afternoon ' + npr(live.split.afternoon) + ' · Evening ' + npr(live.split.evening)),
     state.settings.dailyBudget > 0 ? null : h('p',{style:'margin:8px 0 0;font-size:.9rem;color:var(--muted)'}, 'Based on your monthly bills ÷ 30. Set a daily spending allowance in Money.'));

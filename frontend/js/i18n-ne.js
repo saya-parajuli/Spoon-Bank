@@ -509,3 +509,15 @@ window.NE_PATTERNS = [
   [new RegExp("^Request was throttled\\. Expected available in (\\d+) seconds?\\.$"), "धेरै पटक प्रयास भयो। $1 सेकेन्डपछि फेरि प्रयास गर्नुहोस्।"],
   [new RegExp("^Something went wrong \\((\\d+)\\)\\.$"), "केही गडबड भयो ($1)।"],
 ];
+
+/* Texts the app still shows that had no Nepali after the calmer-wording update (added Dec 18). */
+Object.assign(window.NE, {
+ "After two high-energy days, your pattern is still unclear; this could be one to pace gently.": "लगातार दुई दिन धेरै ऊर्जापछि तपाईंको ढाँचा अझै स्पष्ट छैन; यो दिन बिस्तारै लिनु उचित हुन सक्छ।",
+ "on track": "ठीक बाटोमा"
+});
+window.NE_PATTERNS.push(
+  [new RegExp("^Change to (light|rest|work)$"), "$1मा बदल्नुहोस्"],
+  [new RegExp("^(\\d+) work days, (\\d+) light days, (\\d+) rest days$"), "$1 दिन काम, $2 दिन हल्का, $3 दिन आराम"],
+  [new RegExp("^remaining from (NPR [\\d,]+) today \\((.+)\\)$"), "आजको $1 मध्ये बाँकी ($2)"],
+  [new RegExp("^([+−]) (NPR [\\d,]+) from recent days$"), "हालका दिनबाट $1 $2"]
+);
