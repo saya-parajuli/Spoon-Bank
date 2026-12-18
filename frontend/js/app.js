@@ -1,7 +1,7 @@
 /* Spoon Bank app logic.
    Sections: helpers, state & storage, cloud sync (only inside Claude), forecasting,
    planning, graphics, views, actions, voice, sample data, settings, boot.
-   Numbers that shape the forecast and plan live in js/config.js. */
+   Forecast numbers live in js/config.js; daily spending rules live in js/spending.js. */
 (function(){
 'use strict';
 
@@ -22,6 +22,7 @@ function h(tag, attrs, ...kids){
 }
 const LV = ['low','medium','high'];
 const LVL_NAME = {low:'Low',medium:'Medium',high:'High'};
+const Spending = window.Spending;
 const clamp = (x,a,b) => Math.max(a, Math.min(b, x));
 const mean = a => a.length ? a.reduce((s,x)=>s+x,0)/a.length : 0;
 const sd = a => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(a.reduce((s,x)=>s+(x-m)*(x-m),0)/(a.length-1)); };
@@ -419,32 +420,10 @@ function applyMoney(P, st){
    Yesterday's spending is asked once, on the first visit of a new day. Over- or under-spending is
    spread over the next 3 days (so one bad day doesn't wreck tomorrow), and today's budget is split
    into afternoon and evening. The log lives inside the encrypted money box: the server never sees it. */
-const SPEND = { days: 3, maxExtra: 0.5, maxCut: 0.6, keep: 14, split: { afternoon: 0.55, evening: 0.45 } };
-const dailyAllowance = st => st.dailyBudget > 0 ? st.dailyBudget : Math.round((st.billsGoal || 0) / 30);
-function trimSpent(m){ const o = {}; Object.keys(m).sort().slice(-SPEND.keep).forEach(k => o[k] = m[k]); return o; }
-function cleanSpent(o){ // { 'YYYY-MM-DD': amount, or null when the person skipped that day }
-  const out = {};
-  if (o && typeof o === 'object') for (const k in o){
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) continue;
-    if (o[k] === null){ out[k] = null; continue; }
-    const x = Number(o[k]);
-    if (Number.isFinite(x) && x >= 0 && x <= 1e8) out[k] = Math.round(x);
-  }
-  return trimSpent(out);
-}
-function spendingPlan(st, today){
-  const A = dailyAllowance(st);
-  if (!(A > 0)) return null;
-  let diff = 0;
-  for (let i = 1; i <= SPEND.days; i++){
-    const v = st.spent[addDays(today, -i)];
-    if (typeof v === 'number') diff += A - v; // skipped or unanswered days count as exactly on budget
-  }
-  const adjust = Math.round(clamp(diff / SPEND.days, -SPEND.maxCut * A, SPEND.maxExtra * A));
-  const budget = A + adjust;
-  const afternoon = Math.round(budget * SPEND.split.afternoon / 10) * 10;
-  return { allowance: A, adjust, budget, afternoon, evening: budget - afternoon };
-}
+function trimSpent(m){ return Spending.trimLog(m, todayKey(), addDays); }
+function cleanSpent(o){ return Spending.cleanLog(o, todayKey(), addDays); }
+const dailyAllowance = st => Spending.allowance(st);
+function spendingPlan(st, today){ return Spending.plan(st, today, addDays); }
 async function logSpent(day, amount){ // amount: a number, or null for "skip"
   state.settings.spent[day] = amount;
   state.settings.spent = trimSpent(state.settings.spent);

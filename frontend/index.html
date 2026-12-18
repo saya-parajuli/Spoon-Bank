@@ -41,6 +41,7 @@
   <div class="field" id="emailField" hidden><label for="sEmail">Email for password reset</label><input id="sEmail" type="email" autocomplete="email" maxlength="254"><small>Only used to send you a link if you forget your password.</small></div>
   <div class="field"><label for="sEarn">What you earn on a full work day (NPR)</label><input id="sEarn" type="number" min="0" step="100"><small>A hard day costs you about this much, so it sets the buffer size.</small></div>
   <div class="field"><label for="sGoal">Monthly rent &amp; bills (NPR)</label><input id="sGoal" type="number" min="0" step="500"><small>Your buffer goal.</small></div>
+  <div class="field"><label for="sBudget">Daily spending allowance (NPR)</label><input id="sBudget" type="number" min="0" step="10"><small>Leave empty or enter 0 to use monthly bills ÷ 30.</small></div>
   <div class="field"><label for="sBuf">Hard-day buffer saved so far (NPR)</label><input id="sBuf" type="number" min="0" step="100"></div>
   <p class="moneynote" id="moneyNote"></p>
   <div class="row"><button class="btn primary" id="saveSettings">Save settings</button><button class="btn" id="closeSettings">Close</button></div>
@@ -90,6 +91,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="js/config.js"></script>
+<script src="js/spending.js"></script>
 <script src="js/app.js"></script>
 
 </body>
