@@ -774,7 +774,10 @@ function renderCheckin(){
   ta.addEventListener('input', () => { renderCheckin._text = ta.value; });
   ta.removeAttribute('aria-label');
   const voiceBtn = dict ? h('button',{class:'btn' + (listening ? ' listening' : ''), id:'voiceBtn', 'data-fid':'voice', 'aria-pressed':String(listening), onclick:toggleVoice}, listening ? '■ Stop listening' : '🎙 Voice check-in') : null;
-  const chips = ['High energy, no pain, sharp focus','Tired today, lots of pain, brain buffering','Thakai lagyo, mild pain, medium focus'];
+  // Example phrases in the chosen language; each one is understood by the sentence reader.
+  const chips = window.I18N && I18N.lang === 'ne'
+    ? ['जोसिलो छु, दुखाइ छैन', 'धेरै थाकेको छु, दुख्यो, दिमाग चल्दैन', 'थकाइ लाग्यो, दुखाइ छैन']
+    : ['High energy, no pain, sharp focus','Tired today, lots of pain, brain buffering','Thakai lagyo, mild pain, medium focus'];
   const form = h('div',{class:'card'},
     h('div',{id:'levels'}, segRow('energy'), segRow('pain'), segRow('focus')),
     h('hr',{class:'divider'}),
@@ -1458,6 +1461,7 @@ fbForm.addEventListener('submit', async (e) => {
 /* ---------- settings dialog ---------- */
 const dlg = $('#settings'), moneyDlg = $('#money');
 function openSettings(){
+  document.querySelectorAll('input[name="lang"]').forEach(r => { r.checked = r.value === (window.I18N ? I18N.lang : 'en'); });
   $('#loadSample').textContent = DEMO ? 'Exit Maya’s demo' : 'Preview Maya’s demo';
   const st = state.settings;
   $('#sName').value = st.name;
@@ -1580,4 +1584,19 @@ $('#signOut').addEventListener('click', signOut);
     useBrowserVoice();
   }
 })();
+/* ---------- language: English or Nepali (see js/i18n.js) ---------- */
+function syncLangControls(){
+  const ne = window.I18N && I18N.lang === 'ne', btn = $('#langBtn');
+  // the button shows the language you can switch to, written in that language
+  btn.textContent = ne ? 'English' : 'नेपाली';
+  btn.setAttribute('lang', ne ? 'en' : 'ne');
+  btn.setAttribute('aria-label', ne ? 'English (अंग्रेजीमा हेर्नुहोस्)' : 'नेपाली (Switch to Nepali)');
+  document.querySelectorAll('input[name="lang"]').forEach(r => { r.checked = r.value === (ne ? 'ne' : 'en'); });
+}
+if (window.I18N){
+  $('#langBtn').addEventListener('click', () => I18N.set(I18N.lang === 'ne' ? 'en' : 'ne'));
+  document.querySelectorAll('input[name="lang"]').forEach(r => r.addEventListener('change', () => { if (r.checked) I18N.set(r.value); }));
+  document.addEventListener('spoonbank:lang', () => { syncLangControls(); render(); });
+  syncLangControls();
+} else { $('#langBtn').hidden = true; }
 })();
