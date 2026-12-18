@@ -73,6 +73,14 @@ const MESSAGES = [
   'This device has no Nepali voice, so reading may sound wrong. You can add one in your device’s text-to-speech settings.', 'Voice: Google हिन्दी',
   'The 🔊 button reads the current screen aloud. If you use a screen reader such as NVDA, TalkBack or VoiceOver, you don’t need it: the app works with your screen reader directly.', 'You haven’t logged yesterday’s spending yet.', 'Open Money', 'Your money details',
   'Hard-day savings buffer: NPR 1,500 · covers 1 hard day', 'Money – Spoon Bank', 'Money (demo) – Spoon Bank', 'Patterns – Spoon Bank',
+  'What you earn on a bad week, per day (NPR)',
+  'Optional. Must be lower than your full-day earnings. It shows a range of hard days your buffer covers.',
+  'Monthly medication (NPR)', 'Optional. Counted with your bills, not with the cost of a rest day.',
+  'Monthly therapy or treatment (NPR)', 'Optional. Counted with your bills.',
+  'Monthly transport for care (NPR)',
+  'Hard-day savings buffer: NPR 2,000 · covers 2 to 5 hard days',
+  'Covers 2 to 5 hard days at NPR 1,000 to NPR 2,000/day',
+  'Covers about 30 days of essentials (bills, medication, therapy, transport)',
   'Expenses – Spoon Bank', 'Expenses (demo) – Spoon Bank',
   'In Maya’s demo you can look around Money, but amounts can’t be changed.',
   'Check-in, Patterns, Week plan, Money and Expenses are always here.',
@@ -98,6 +106,9 @@ test('numbers, days and amounts carry over correctly', () => {
   assert.strictEqual(I18N.t('Over by NPR 250'), 'रु. 250 बढी खर्च');
   assert.strictEqual(I18N.t(' · NPR 250 spent'), ' · रु. 250 खर्च');
   assert.strictEqual(I18N.t('Delete expense, NPR 250'), 'रु. 250 को खर्च हटाउनुहोस्');
+  assert.strictEqual(I18N.t('Hard-day savings buffer: NPR 2,000 · covers 2 to 5 hard days'), 'कठिन दिनको बचत कोष: रु. 2,000 · 2 देखि 5 कठिन दिन धान्छ');
+  assert.strictEqual(I18N.t('Covers 2 to 5 hard days at NPR 1,000 to NPR 2,000/day'), 'दैनिक रु. 1,000 देखि रु. 2,000 का दरले 2 देखि 5 कठिन दिन धान्छ');
+  assert.strictEqual(I18N.t('Covers about 30 days of essentials (bills, medication, therapy, transport)'), 'अत्यावश्यक खर्च (बिल, औषधि, थेरापी, यातायात) करिब 30 दिन धान्छ');
 });
 
 test('English mode leaves text untouched', () => {

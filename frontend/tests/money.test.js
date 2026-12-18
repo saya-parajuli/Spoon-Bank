@@ -6,7 +6,7 @@ const b = src.indexOf('/* ---------- forecasting ---------- */');
 assert(a > 0 && b > a, 'could not find applyMoney in app.js');
 const CONFIG = { saveShare: { work: 1, light: 0.5 }, maxSaveShare: { work: 0.5, light: 0.25 } };
 const npr = x => 'NPR ' + x;
-const { applyMoney } = new Function('CONFIG', 'npr', src.slice(a, b) + '; return { applyMoney };')(CONFIG, npr);
+const { applyMoney } = new Function('CONFIG', 'npr', 'Runway', src.slice(a, b) + '; return { applyMoney };')(CONFIG, npr, require('../js/runway.js'));
 
 const plan = () => ({ days: [
   { date: 'd1', type: 'work', pLow: 0.1, why: [] },
