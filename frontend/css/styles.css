@@ -62,13 +62,17 @@ svg.i{width:22px;height:22px;flex:none}
 .tab[aria-current="page"]{background:var(--surface);color:var(--brand);box-shadow:var(--shadow)}
 .tab:hover{color:var(--ink)}
 .headactions{display:flex;gap:6px;align-items:center}
+.headactions #openMoney{order:3}
+.headactions #openSettings{order:4}
+.headactions #undoChange{order:5}
 .iconbtn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-strong);background:var(--surface);border-radius:999px;padding:8px 14px;font-weight:700;font-size:.92rem;min-height:44px}
 .iconbtn:hover{border-color:var(--brand)}
 .iconbtn svg{width:18px;height:18px}
 .sync{font-size:.82rem;color:var(--muted);white-space:nowrap}
 @media (max-width:720px){
   .site-header{padding:10px 14px;gap:8px}
-  .brand small,.sync,.iconbtn .lbl-text{display:none}
+  .brand small,.sync,.iconbtn .lbl-text:not(.persistent-label){display:none}
+  .iconbtn .persistent-label{display:inline}
   .iconbtn{padding:8px 11px}
   /* tabs move to a bottom bar, within thumb reach */
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;border-radius:0;padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));background:var(--surface);border-top:1px solid var(--line);justify-content:space-around;gap:0}
@@ -209,6 +213,13 @@ textarea:focus{border-color:var(--brand)}
 dialog{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);color:var(--ink);padding:26px;width:min(480px,92vw);box-shadow:0 20px 60px rgba(20,10,50,.25)}
 dialog::backdrop{background:rgba(20,10,50,.45)}
 dialog h2{margin:0 0 12px}
+#money{max-height:90vh;overflow:auto}
+.money-plan{margin:0 0 18px;padding:16px}
+.money-plan h3{margin:0 0 6px}
+.money-plan p{margin:0}
+.money-buffer{border-top:1px solid var(--line);margin:18px 0;padding-top:14px}
+.money-buffer h3{margin:0 0 4px}
+.money-buffer .amt{margin:0 0 12px}
 .field{display:grid;gap:4px;margin-bottom:14px}
 .field label{font-weight:700;font-size:.95rem}
 .field small{color:var(--muted)}
