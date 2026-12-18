@@ -9,6 +9,8 @@ urlpatterns = [
     path("login/", views.login_view),
     path("logout/", views.logout_view),
     path("check-password/", views.check_password),
+    path("delete/", views.delete_account),
+    path("export/", views.export_data),
     path("password-reset/", views.password_reset_request),
     path("password-reset/confirm/", views.password_reset_confirm),
 ]

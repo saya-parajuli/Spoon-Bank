@@ -13,8 +13,8 @@ class Profile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
     name = models.CharField(max_length=40, blank=True)
     # Money details are private. The user's browser encrypts them with a key made from their
-    # password, so only the encrypted text is stored here. Nobody else can read it: not the
-    # admin, not the database console, not the server.
+    # password, so only the encrypted text is stored here. The admin and the database console
+    # can't read it. The server sees the password at sign-in, so this guards against database leaks, not a malicious operator.
     money_box = models.TextField(blank=True, default="")
     money_salt = models.CharField(max_length=32, blank=True, default="")
     # Readable values from before encryption existed. Each one is handed back to its owner's

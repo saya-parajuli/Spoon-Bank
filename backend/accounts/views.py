@@ -16,7 +16,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 
-from core.models import get_profile
+from core.models import CheckIn, get_profile
 from ml.config import client_config
 
 from .emails import send_password_reset
@@ -199,3 +199,32 @@ def password_reset_confirm(request):
     p.save(update_fields=["money_box"])
     login(request, user)
     return Response(_me(request))
+
+
+@api_view(["POST"])
+@throttle_classes([AuthThrottle])
+def delete_account(request):
+    """Delete the signed-in account and everything attached to it. Needs the password again."""
+    if not request.user.check_password(str(request.data.get("password", ""))):
+        return Response({"error": "That password isn't right, so nothing was deleted."}, status=400)
+    user = request.user
+    logout(request)
+    user.delete()  # check-ins, settings and feedback go with it (on_delete=CASCADE)
+    return Response({"ok": True})
+
+
+@api_view(["GET"])
+def export_data(request):
+    """Everything we hold about the signed-in person, as a JSON download."""
+    user = request.user
+    p = get_profile(user)
+    data = {
+        "account": {"username": user.get_username(), "email": user.email, "joined": user.date_joined.isoformat()},
+        "profile": {"name": p.name, "overrides": p.overrides, "encrypted_money": p.money_box},
+        "checkins": [{"date": c.date.isoformat(), "energy": c.energy, "pain": c.pain, "focus": c.focus,
+                      "source": c.source} for c in CheckIn.objects.filter(user=user)],
+        "note": "Your money details are encrypted with your password, so they appear here as scrambled text only you can open.",
+    }
+    resp = Response(data)
+    resp["Content-Disposition"] = 'attachment; filename="spoon-bank-data.json"'
+    return resp
