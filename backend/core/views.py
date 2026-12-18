@@ -11,7 +11,7 @@ from rest_framework.throttling import SimpleRateThrottle
 
 from ml import config as C
 from ml.forecaster import forecast, model_info
-from ml.planner import plan
+from ml.planner import plan, trailing_strong_run
 
 from accounts.views import clean_email
 
@@ -190,7 +190,7 @@ def demo_view(request):
     settings = {"name": "Maya", "email": "", "dailyEarn": 2000, "billsGoal": 12000, "buffer": buffer,
                 "overrides": overrides, "sample": True, "feedbackGiven": 0, "updatedAt": 0}
     return Response({"checkins": checkins, "settings": settings, "forecast": fc3,
-                     "plan": plan(fc7["days"], overrides)})
+                     "plan": plan(fc7["days"], overrides, trailing_strong_run(history, fc7["days"]))})
 
 
 @api_view(["GET"])
@@ -204,8 +204,9 @@ def forecast_view(request):
 
 @api_view(["GET"])
 def plan_view(request):
-    fc = forecast(_history(request.user), _today(request), C.HORIZON)
-    result = plan(fc["days"], get_profile(request.user).overrides)
+    history = _history(request.user)
+    fc = forecast(history, _today(request), C.HORIZON)
+    result = plan(fc["days"], get_profile(request.user).overrides, trailing_strong_run(history, fc["days"]))
     return Response({"plan": result, "forecast": {k: v for k, v in fc.items() if k != "days"}})
 
 

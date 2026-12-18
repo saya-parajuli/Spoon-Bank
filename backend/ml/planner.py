@@ -7,6 +7,7 @@ config.py, then keeps the best plan that respects the pacing rule.
 Money (how much to save, whether the buffer covers a rest day) is worked out in the user's
 browser, because only the browser can read their encrypted money details.
 """
+import datetime
 import itertools
 
 from . import config as C
@@ -24,7 +25,24 @@ def day_value(day, kind):
     return day["pLow"] * u["low"] + day["pMid"] * u["medium"] + day["pHigh"] * u["high"]
 
 
-def best_week(days, fixed=None):
+def trailing_strong_run(history, days):
+    # Strong days (spoons >= HIGH_AT) in a row just before the first planned day.
+    if not days:
+        return 0
+
+    def as_date(x):
+        return x if isinstance(x, datetime.date) else datetime.date.fromisoformat(str(x)[:10])
+
+    spoons = {as_date(k): v for k, v in history.items()}
+    day = as_date(days[0]["date"]) - datetime.timedelta(days=1)
+    run = 0
+    while spoons.get(day, -1) >= C.HIGH_AT:
+        run += 1
+        day -= datetime.timedelta(days=1)
+    return run
+
+
+def best_week(days, fixed=None, start_run=0):
     fixed = fixed or {}
     options = [[fixed[i]] if i in fixed else list(TYPES) for i in range(len(days))]
     values = [{t: day_value(d, t) for t in TYPES} for d in days]
@@ -32,7 +50,7 @@ def best_week(days, fixed=None):
     best, best_v = None, float("-inf")
     for combo in itertools.product(*options):
         if limit > 0:
-            run, ok = 0, True
+            run, ok = start_run, True
             for i, t in enumerate(combo):
                 run = run + 1 if t == "work" else 0
                 if run > limit and i not in fixed:
@@ -46,14 +64,14 @@ def best_week(days, fixed=None):
     return list(best), values
 
 
-def plan(days, overrides=None):
+def plan(days, overrides=None, start_run=0):
     """days: 7 forecast days (from forecaster.forecast). Returns the frontend's plan shape."""
     if not days:
         return None
     overrides = overrides or {}
     fixed = {i: overrides[d["date"]] for i, d in enumerate(days) if overrides.get(d["date"]) in TYPES}
-    suggested, values = best_week(days)
-    chosen, _ = best_week(days, fixed) if fixed else (suggested, values)
+    suggested, values = best_week(days, None, start_run)
+    chosen, _ = best_week(days, fixed, start_run) if fixed else (suggested, values)
 
     out = []
     for i, d in enumerate(days):
