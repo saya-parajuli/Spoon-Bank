@@ -111,8 +111,10 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
-    "DEFAULT_THROTTLE_RATES": {"login": "10/min", "password_reset": "5/hour"},
-    "DEFAULT_THROTTLE_RATES": {"auth": "30/hour", "password_reset": "5/hour", "demo": "300/hour"},
+    # Proxies in front of us. 0 = trust only the real connection address (local use).
+    # Render has one, so we trust only the address it appended to X-Forwarded-For.
+    "NUM_PROXIES": int(os.environ.get("NUM_PROXIES", "0" if DEBUG else "1")),
+    "DEFAULT_THROTTLE_RATES": {"auth": "30/hour", "password_reset": "5/hour", "demo": "300/hour", "parse": "60/hour"},
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"]
     + (["rest_framework.renderers.BrowsableAPIRenderer"] if DEBUG else []),
 }

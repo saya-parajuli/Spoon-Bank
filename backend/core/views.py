@@ -210,7 +210,17 @@ def plan_view(request):
     return Response({"plan": result, "forecast": {k: v for k, v in fc.items() if k != "days"}})
 
 
+class ParseThrottle(SimpleRateThrottle):
+    """Caps free-text parsing per signed-in user, because each call can cost real money."""
+    scope = "parse"
+
+    def get_cache_key(self, request, view):
+        who = request.user.pk if request.user.is_authenticated else self.get_ident(request)
+        return self.cache_format % {"scope": self.scope, "ident": who}
+
+
 @api_view(["POST"])
+@throttle_classes([ParseThrottle])
 def parse_view(request):
     text = str(request.data.get("text", ""))[:600]
     if not text.strip():
