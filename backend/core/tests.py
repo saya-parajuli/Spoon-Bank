@@ -279,6 +279,14 @@ class PrivateMoneyTests(ApiTestCase):
         self.register("raju")
         self.assertEqual(self.put("/api/settings/", {"moneyBox": '{"dailyEarn": 2000}'}).status_code, 400)
 
+    def test_plain_spending_log_is_not_stored_or_returned(self):
+        from core.models import Profile
+        self.register("spending")
+        r = self.put("/api/settings/", {"spent": {"2026-01-01": 500}})
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn("spent", r.json())
+        self.assertEqual(Profile.objects.get(user__username="spending").money_box, "")
+
     def test_old_readable_values_go_back_to_their_owner_once_then_are_wiped(self):
         from django.contrib.auth.models import User
         from core.models import get_profile

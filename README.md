@@ -1,6 +1,6 @@
 # Spoon Bank
 
-Money that plans around your energy. A daily check-in (tap, type or speak), a 3-day energy forecast from a machine-learning model, and a week planner that balances work, planned rest and a hard-day savings buffer.
+Money that plans around your energy. A daily check-in (tap, type or speak), a 3-day energy forecast from a machine-learning model, a week planner that balances work, planned rest and a hard-day savings buffer, and a daily spending plan.
 
 ## Project layout
 
@@ -118,13 +118,19 @@ cd backend
 python manage.py test
 ```
 
+The daily spending budget logic also has a standalone Node test:
+
+```sh
+node frontend/js/spending.test.js
+```
+
 ## Running the app without the backend
 
 Open `frontend/index.html` with VS Code's Live Server extension. The app notices there's no server and works on its own: data stays in that browser and the forecast uses simple pattern rules.
 
 ## Privacy: money details only the user can read
 
-Daily earnings, the rent and bills goal, and the savings buffer are **encrypted in the user's browser** before they're sent:
+Daily earnings, the rent and bills goal, the daily spending allowance, the last 14 days of spending, and the savings buffer are **encrypted in the user's browser** before they're sent:
 
 - The key is made from the user's password (PBKDF2, 310,000 rounds, with a per-user salt) and used with AES-GCM 256. It stays in that browser (IndexedDB, not exportable) and is deleted on sign-out.
 - The server stores only the encrypted text (`Profile.money_box`). The admin and the database console can't read the numbers, and the admin shows no money fields at all. The server does receive your password when you sign in, so this protects against database leaks and admin browsing, not against a malicious or compromised server operator.
@@ -132,6 +138,8 @@ Daily earnings, the rent and bills goal, and the savings buffer are **encrypted 
 - On a new device or browser, the app asks for the password once to unlock the money details.
 - **After a password reset, the old key is gone**, so the user enters their money details again. Check-ins aren't affected.
 - Values saved before encryption existed are handed back to their owner once, encrypted in their browser, and then wiped from the database. To wipe any left over from people who haven't signed in since: `python manage.py purge_plaintext_money` (those people re-enter their money details).
+
+Use **Money** in the header to view today's spending plan, set the daily allowance, and add or take a chosen amount from the buffer. **Undo** reverses up to ten recent check-in, plan, settings, and money changes until you sign out or reload the app.
 
 Check-ins (energy, pain, focus) are stored normally so the forecast can learn from them, and the admin can see them.
 

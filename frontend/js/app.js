@@ -1,7 +1,7 @@
 /* Spoon Bank app logic.
    Sections: helpers, state & storage, cloud sync (only inside Claude), forecasting,
    planning, graphics, views, actions, voice, sample data, settings, boot.
-   Numbers that shape the forecast and plan live in js/config.js. */
+   Forecast numbers live in js/config.js; daily spending rules live in js/spending.js. */
 (function(){
 'use strict';
 
@@ -22,6 +22,7 @@ function h(tag, attrs, ...kids){
 }
 const LV = ['low','medium','high'];
 const LVL_NAME = {low:'Low',medium:'Medium',high:'High'};
+const Spending = window.Spending;
 const clamp = (x,a,b) => Math.max(a, Math.min(b, x));
 const mean = a => a.length ? a.reduce((s,x)=>s+x,0)/a.length : 0;
 const sd = a => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(a.reduce((s,x)=>s+(x-m)*(x-m),0)/(a.length-1)); };
@@ -47,8 +48,16 @@ function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add
 
 /* ---------- state ---------- */
 const LKEY = 'spoonbank:v1';
-const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, buffer:0, overrides:{}, sample:false, updatedAt:0});
+const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, buffer:0, dailyBudget:0, spent:{}, overrides:{}, sample:false, updatedAt:0});
 let state = { checkins:{}, settings: defaultSettings() };
+const undoStack = [];
+let undoBusy = false;
+function stateSnapshot(){ return JSON.parse(JSON.stringify(state)); }
+function rememberUndo(snapshot, label){
+  if (DEMO) return;
+  undoStack.push({ snapshot, label });
+  if (undoStack.length > 10) undoStack.shift();
+}
 function cleanCheckin(o){
   if (!o || typeof o !== 'object') return null;
   const n = v => clamp(Math.round(Number(v)||2),1,3);
@@ -62,7 +71,7 @@ function cleanSettings(o){
   const num = (v, def) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : def; };
   const ov = {};
   if (o.overrides && typeof o.overrides === 'object') for (const k in o.overrides){ if (/^\d{4}-\d{2}-\d{2}$/.test(k) && ['work','light','rest'].includes(o.overrides[k])) ov[k] = o.overrides[k]; }
-  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), overrides: ov, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
+  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), dailyBudget: num(o.dailyBudget, 0), spent: cleanSpent(o.spent), overrides: ov, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
 }
 function loadLocal(){
   try{
@@ -130,18 +139,29 @@ function cloudSetCheckin(c){
 let settingsTimer = null;
 function saveSettings(){
   state.settings.updatedAt = Date.now();
-  if (DEMO) return; // demo changes stay on screen only
+  if (DEMO) return false; // demo changes stay on screen only
   if (API.on && API.user) return apiPutSettings();
   saveLocal();
-  if (!cloud) return;
+  if (!cloud) return true;
   clearTimeout(settingsTimer);
   settingsTimer = setTimeout(()=>{
     setSync('syncing');
     cloud.sdoc.set({...state.settings, overrides:{...state.settings.overrides}}).then(()=>setSync('synced'), ()=>setSync('error'));
   }, 600);
+  return true;
+}
+async function saveUndoableSettings(snapshot, label){
+  if (DEMO) return true;
+  if (!await saveSettings()){
+    state = snapshot;
+    render();
+    return false;
+  }
+  rememberUndo(snapshot, label);
+  return true;
 }
 async function cloudReplaceAll(){
-  if (!cloud) return;
+  if (!cloud) return true;
   setSync('syncing');
   try{
     const snap = await cloud.col.get();
@@ -149,7 +169,8 @@ async function cloudReplaceAll(){
     for (const k of Object.keys(state.checkins)) await cloud.col.doc(k).set({...state.checkins[k]});
     await cloud.sdoc.set({...state.settings, overrides:{...state.settings.overrides}});
     setSync('synced');
-  }catch(e){ setSync('error'); }
+    return true;
+  }catch(e){ setSync('error'); return false; }
 }
 
 /* ---------- server API (when the Django backend serves this page) ---------- */
@@ -183,14 +204,14 @@ async function loadAccountData(){
   if (MONEY.err){ toast(MONEY.err); MONEY.err = ''; }
 }
 async function apiPutSettings(){
-  if (!MONEY.key){ MONEY.locked = true; render(); return; }
-  const { dailyEarn, billsGoal, buffer, ...rest } = state.settings;
+  if (!MONEY.key){ MONEY.locked = true; render(); return false; }
+  const { dailyEarn, billsGoal, buffer, dailyBudget, spent, ...rest } = state.settings;
   try{
-    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, buffer }) };
+    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, buffer, dailyBudget, spent }) };
     const s = await api('/api/settings/?' + tq(), { method:'PUT', body });
-    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, buffer };
-    MONEY.box = s.moneyBox || ''; setSync('server');
-  }catch(e){ toast(e.message); setSync('error'); }
+    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, buffer, dailyBudget, spent };
+    MONEY.box = s.moneyBox || ''; setSync('server'); return true;
+  }catch(e){ toast(e.message); setSync('error'); return false; }
 }
 // Recompute the forecast and plan: from the server's ML model when signed in, on this device otherwise.
 async function refresh(){
@@ -269,6 +290,7 @@ function renderAuth(){
         if (mode === 'signup'){ body.name = val('aName').trim(); body.email = val('aEmail').trim(); }
         me = await api(mode === 'signin' ? '/api/auth/login/' : '/api/auth/register/', { method:'POST', body });
       }
+      undoStack.length = 0;
       API.user = me.user; applyServerConfig(me.config);
       await rememberKey(val('aPass'), me.user); // the key that encrypts this person's money details
       renderAuth._err = ''; renderAuth._msg = ''; renderAuth._mode = 'signin';
@@ -288,6 +310,7 @@ function renderAuth(){
 }
 async function signOut(){
   closeSettings(); DEMO = null;
+  undoStack.length = 0;
   if (API.user) await keyDel(API.user.username);
   Object.assign(MONEY, { key:null, locked:false, box:'', legacy:null, salt:'', err:'' });
   try{ await api('/api/auth/logout/', { method:'POST' }); }catch(e){}
@@ -343,6 +366,8 @@ function setMoney(m){
   state.settings.dailyEarn = num(m && m.dailyEarn, d.dailyEarn);
   state.settings.billsGoal = num(m && m.billsGoal, d.billsGoal);
   state.settings.buffer = num(m && m.buffer, 0);
+  state.settings.dailyBudget = num(m && m.dailyBudget, 0);
+  state.settings.spent = cleanSpent(m && m.spent);
 }
 // Open the money details with this browser's key. Returns false if the password is needed first.
 async function unlockMoney(){
@@ -352,7 +377,7 @@ async function unlockMoney(){
     try { setMoney(await openMoneyBox(MONEY.key, MONEY.box)); }
     catch(e){
       MONEY.box = ''; setMoney(null);
-      MONEY.err = 'Your money details were saved with an older password, so they can’t be opened. Please enter them again in Settings.';
+      MONEY.err = 'Your money details were saved with an older password, so they can’t be opened. Please enter them again in Money.';
     }
   } else if (MONEY.legacy){
     // saved before encryption existed: encrypt them now, and the server deletes its readable copy
@@ -426,6 +451,55 @@ function addMoneyOptions(days, st){
     }
   }
   return { shortDays, shortTotal };
+}
+
+/* ---------- daily spending plan ----------
+   Yesterday's spending is asked once, on the first visit of a new day. Over- or under-spending is
+   spread over the next 3 days (so one bad day doesn't wreck tomorrow), and today's budget is split
+   into afternoon and evening. The log lives inside the encrypted money box: the server never sees it. */
+function trimSpent(m){ return Spending.trimLog(m, todayKey(), addDays); }
+function cleanSpent(o){ return Spending.cleanLog(o, todayKey(), addDays); }
+const dailyAllowance = st => Spending.allowance(st);
+function spendingPlan(st, today){ return Spending.plan(st, today, addDays); }
+async function logSpent(day, amount){ // amount: a number, or null for "skip"
+  const before = stateSnapshot();
+  state.settings.spent[day] = amount;
+  state.settings.spent = trimSpent(state.settings.spent);
+  spendPrompt._val = '';
+  if (!await saveUndoableSettings(before, 'yesterday’s spending')) return;
+  await refresh();
+}
+function spendPrompt(){
+  if (DEMO || (API.on && !API.user)) return null;
+  const st = state.settings, t = todayKey(), y = addDays(t, -1);
+  if (!(dailyAllowance(st) > 0) || y in st.spent) return null;
+  const first = Object.keys(state.checkins).sort()[0];
+  if (!first || first > y) return null; // brand-new users aren't asked about days before they started
+  const input = h('input',{id:'spendIn', type:'number', min:'0', step:'10', inputmode:'numeric', 'aria-label':'Amount spent in NPR', value: spendPrompt._val || '',
+    oninput: e => { spendPrompt._val = e.target.value; }});
+  return h('div',{class:'card'},
+    h('h2',{style:'margin:0 0 4px'}, 'How much did you spend on ' + WD_LONG[wdOf(y)] + '?'),
+    h('p',{style:'margin:0 0 12px;color:var(--ink-soft)'}, 'Your best guess is fine. It sets today’s budget for the afternoon and evening.'),
+    h('div',{class:'field'}, h('label',{for:'spendIn'}, 'Spent (NPR)'), input),
+    h('div',{class:'row'},
+      h('button',{class:'btn primary', type:'button', onclick: () => {
+        const v = Number(spendPrompt._val);
+        if (spendPrompt._val === '' || spendPrompt._val == null || !Number.isFinite(v) || v < 0){ toast('Enter an amount, or tap Skip.'); return; }
+        logSpent(y, Math.round(v));
+      }}, 'Save'),
+      h('button',{class:'btn', type:'button', onclick: () => logSpent(y, 0)}, 'I spent nothing'),
+      h('button',{class:'linkbtn', type:'button', onclick: () => logSpent(y, null)}, 'Skip')));
+}
+function budgetCard(){
+  if (DEMO || (API.on && !API.user)) return null;
+  const P = spendingPlan(state.settings, todayKey());
+  if (!P) return null;
+  const adj = P.adjust === 0 ? 'on track' : (P.adjust > 0 ? '+ ' : '− ') + npr(Math.abs(P.adjust)) + ' from recent days';
+  return h('div',{class:'card'},
+    h('h3',{style:'margin:0 0 6px'}, 'Today’s spending plan'),
+    h('p',{class:'amt', style:'margin:0'}, npr(P.budget), h('span',{class:'of'}, ' today (' + adj + ')')),
+    h('p',{style:'margin:8px 0 0'}, 'Afternoon ' + npr(P.afternoon) + ' · Evening ' + npr(P.evening)),
+    state.settings.dailyBudget > 0 ? null : h('p',{style:'margin:8px 0 0;font-size:.9rem;color:var(--muted)'}, 'Based on your monthly bills ÷ 30. Set a daily spending allowance in Money.'));
 }
 
 /* ---------- forecasting ---------- */
@@ -735,6 +809,8 @@ function renderCheckin(){
   return [
     h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 1 of 3'), h('h1',null, name ? 'How are you today, ' + name + '?' : 'How are you today?'), h('p',{class:'lede'}, 'Tap one option in each row, or say it in words. About ten seconds.'))),
     emailBanner(),
+    spendPrompt(),
+    budgetCard(),
     feedbackBanner(),
     sampleBanner(),
     h('div',{class:'grid-checkin'}, form, h('div',null, tcard, recent))
@@ -792,7 +868,6 @@ function renderWeek(){
   const pct = st.billsGoal ? Math.min(100, Math.round(st.buffer / st.billsGoal * 100)) : 0;
   const hardDays = st.dailyEarn ? Math.floor(st.buffer / st.dailyEarn) : 0;
   const t = todayKey();
-  const todaySave = (P.days.find(d => d.date === t) || {}).save || 0;
   const status = P.gap === 0 ? h('span',{class:'ok'}, '✓ Enough to cover this week’s expected hard days')
     : P.capped ? h('span',{class:'warn'}, 'This week can’t fully cover the gap. Keep commitments light.')
     : h('span',{class:'warn'}, 'Short ' + npr(P.gap) + ' for this week’s expected hard days. The plan below closes it.');
@@ -803,10 +878,7 @@ function renderWeek(){
       h('div',{style:'font-size:.9rem;margin-bottom:6px'}, 'Covers ' + hardDays + ' hard day' + (hardDays === 1 ? '' : 's') + ' at ' + npr(st.dailyEarn) + '/day'),
       status),
     h('div',{class:'bufbtns'},
-      todaySave ? h('button',{class:'btn primary small', 'data-fid':'buf-today', onclick:()=>changeBuffer(todaySave, 'Added ' + npr(todaySave) + ' to your buffer')}, '+ ' + npr(todaySave) + ' (today’s saving)') : null,
-      h('button',{class:'btn sun small', 'data-fid':'buf-500', onclick:()=>changeBuffer(500, 'Added NPR 500 to your buffer')}, '+ NPR 500'),
-      h('button',{class:'btn small', 'data-fid':'buf-used', onclick:()=>changeBuffer(-st.dailyEarn, 'Used ' + npr(Math.min(st.buffer, st.dailyEarn)) + ' for a hard day')}, 'Used for a hard day'),
-      h('button',{class:'btn small', onclick:()=>openSettings()}, 'Edit goal')));
+        DEMO ? null : h('button',{class:'btn primary small', onclick:openMoney}, 'Manage money')));
   const grid = h('div',{class:'days'});
   P.days.forEach(d => {
     const dd = parseKey(d.date); const T = TYPE[d.type];
@@ -836,6 +908,15 @@ function render(){
   const locked = !gate && API.on && !DEMO && MONEY.locked;
   document.querySelector('.tabs').hidden = gate || locked;
   $('#openSettings').hidden = gate || locked;
+  $('#openMoney').hidden = gate || locked || DEMO;
+  const undoButton = $('#undoChange');
+  undoButton.hidden = gate || locked || DEMO || !undoStack.length;
+  undoButton.disabled = undoBusy;
+  undoButton.setAttribute('aria-label', undoStack.length ? 'Undo last change: ' + undoStack[undoStack.length - 1].label : 'Undo last change');
+  const moneyUndo = $('#undoMoney');
+  moneyUndo.hidden = !undoStack.length || DEMO;
+  moneyUndo.disabled = undoBusy;
+  moneyUndo.setAttribute('aria-label', undoStack.length ? 'Undo last change: ' + undoStack[undoStack.length - 1].label : 'Undo last change');
   updateWho();
   if (locked){ $('#sync').textContent = 'Locked'; document.title = 'Unlock – Spoon Bank'; $('#main').replaceChildren(...renderUnlock()); const u = $('#uPass'); if (u) u.focus(); return; }
   if (gate){ $('#sync').textContent = 'Not signed in'; document.title = 'Sign in – Spoon Bank'; $('#main').replaceChildren(...renderAuth()); return; }
@@ -844,6 +925,7 @@ function render(){
   const kids = view === 'forecast' ? renderForecast() : view === 'week' ? renderWeek() : renderCheckin();
   document.title = ({checkin:'Check-in', forecast:'Energy forecast', week:'Week plan'})[view] + (DEMO ? ' (demo)' : '') + ' – Spoon Bank';
   main.replaceChildren(...kids.filter(Boolean));
+  updateMoneySummary();
   if (fid){ const el = document.querySelector('[data-fid="' + fid + '"]'); if (el) el.focus(); }
 }
 // after switching tabs, move focus to the new page's heading so screen readers announce it
@@ -853,6 +935,7 @@ function go(v){ view = v; if (location.hash !== '#' + v) history.replaceState(nu
 /* ---------- actions ---------- */
 function syncDraftFromToday(){ const c = state.checkins[todayKey()]; if (c){ draft.energy = c.energy; draft.pain = c.pain; draft.focus = c.focus; } }
 async function saveCheckin(){
+  const before = stateSnapshot(), wasCheckedIn = !!state.checkins[todayKey()];
   let c = { date: todayKey(), energy: draft.energy, pain: draft.pain, focus: draft.focus, source: draft.source, at: Date.now() };
   if (DEMO){
     state.checkins[c.date] = c; DEMO.today = { energy: c.energy, pain: c.pain, focus: c.focus, source: c.source };
@@ -864,17 +947,105 @@ async function saveCheckin(){
     state.checkins[c.date] = c;
     saveLocal(); cloudSetCheckin(c);
   }
+  if (!DEMO) rememberUndo(before, wasCheckedIn ? 'today’s check-in' : 'check-in');
   renderCheckin._note = '';
   toast((DEMO ? 'Demo check-in: ' : 'Saved today’s check-in: ') + spoonsOf(c) + '/10 spoons');
   await refresh();
 }
 async function changeBuffer(delta, msg){
+  const before = stateSnapshot();
   state.settings.buffer = Math.max(0, state.settings.buffer + delta);
-  await saveSettings(); toast(msg); await refresh();
+  if (!await saveUndoableSettings(before, 'buffer balance')) return false;
+  toast(msg); await refresh();
+  return true;
+}
+async function adjustBuffer(direction){
+  if (DEMO) return;
+  const input = $('#mAdjust'), error = $('#moneyError');
+  const value = Number(input.value);
+  if (input.value === '' || !Number.isFinite(value) || value <= 0){
+    error.textContent = 'Enter an amount greater than 0.';
+    input.focus();
+    return;
+  }
+  const amount = Math.round(value);
+  if (amount <= 0){ error.textContent = 'Enter an amount greater than 0.'; input.focus(); return; }
+  const actual = direction > 0 ? amount : Math.min(amount, state.settings.buffer);
+  if (!actual){ error.textContent = 'There is no money in the buffer to take.'; return; }
+  const msg = (direction > 0 ? 'Added ' : 'Took ') + npr(actual) + (direction > 0 ? ' to' : ' from') + ' your buffer';
+  if (await changeBuffer(direction * actual, msg)){
+    input.value = '';
+    error.textContent = '';
+    updateMoneySummary();
+  }
 }
 async function setOverride(date, type){
+  const before = stateSnapshot();
   if (type) state.settings.overrides[date] = type; else delete state.settings.overrides[date];
-  await saveSettings(); await refresh();
+  if (!await saveUndoableSettings(before, 'week plan')) return;
+  await refresh();
+}
+async function writeCheckin(date, checkin){
+  await api('/api/checkins/' + date + '/?' + tq(), {
+    method:checkin ? 'PUT' : 'DELETE',
+    body:checkin || undefined
+  });
+}
+async function restoreState(snapshot){
+  const current = stateSnapshot();
+  if (API.on && API.user){
+    const dates = [...new Set([...Object.keys(current.checkins), ...Object.keys(snapshot.checkins)])].sort();
+    const applied = [];
+    try{
+      for (const date of dates){
+        const previous = current.checkins[date], next = snapshot.checkins[date];
+        if (JSON.stringify(previous) === JSON.stringify(next)) continue;
+        await writeCheckin(date, next);
+        applied.push(date);
+      }
+      state.settings = snapshot.settings;
+      if (!await saveSettings()) throw new Error('Your settings could not be restored.');
+      state.checkins = snapshot.checkins;
+    }catch(error){
+      state.settings = current.settings;
+      let rollbackFailed = false;
+      for (const date of applied.reverse()){
+        try{ await writeCheckin(date, current.checkins[date]); }
+        catch(e){ rollbackFailed = true; }
+      }
+      if (!await saveSettings()) rollbackFailed = true;
+      state.checkins = current.checkins;
+      if (rollbackFailed) throw new Error('Undo was only partly saved. Please check your data.');
+      throw error;
+    }
+  } else {
+    state = snapshot;
+    saveLocal();
+    if (cloud && !await cloudReplaceAll()){
+      state = current;
+      saveLocal();
+      await cloudReplaceAll();
+      throw new Error('Your changes could not be restored from cloud storage.');
+    }
+  }
+  syncDraftFromToday();
+  renderCheckin._text = ''; renderCheckin._note = '';
+  await refresh();
+}
+async function undoLastChange(){
+  if (undoBusy || !undoStack.length || DEMO) return;
+  const item = undoStack[undoStack.length - 1], current = stateSnapshot();
+  undoBusy = true; render();
+  try{
+    await restoreState(item.snapshot);
+    undoStack.pop();
+    toast('Undid ' + item.label);
+  }catch(error){
+    state = current;
+    toast('Could not undo: ' + error.message);
+  }finally{
+    undoBusy = false; render();
+  }
 }
 
 /* words -> levels */
@@ -1055,13 +1226,15 @@ async function exitDemo(quiet){
 }
 async function clearAll(){
   if (DEMO){ toast('Exit the demo first. The demo doesn’t change your data.'); return; }
+  const before = stateSnapshot();
   if (API.on && API.user){
     try{ const r = await api('/api/checkins/', { method:'DELETE' }); state = { checkins:{}, settings: cleanSettings(r.settings) }; }
     catch(e){ toast(e.message); return; }
   } else {
     state = { checkins:{}, settings: { ...defaultSettings(), updatedAt: Date.now() } };
-    saveLocal(); cloudReplaceAll();
+    saveLocal(); await cloudReplaceAll();
   }
+  rememberUndo(before, 'all data');
   renderCheckin._note = ''; renderCheckin._text = '';
   draft.energy = 2; draft.pain = 1; draft.focus = 2;
   closeSettings(); toast('All data cleared'); view = 'checkin'; history.replaceState(null, '', '#checkin'); await refresh();
@@ -1084,7 +1257,7 @@ const TOUR = [
   { view:'week', target:'.days', title:'3. Your week plan', text:'Work on strong days and planned rest before a crash. Tap “Why?” to see the reason, or change any day.' },
   { view:'week', target:'.buffer', title:'Your hard-day savings', text:'How much to put aside on good days, so a rest day never costs you rent.' },
   { view:'week', target:'.tabs', title:'Move between the three steps', text:'Check-in, Forecast and Week plan are always here.' },
-  { view:'week', target:'.headactions', title:'Help is always one tap away', text:'Guide replays this tour. Settings holds your earnings and savings goal.' },
+  { view:'week', target:'.headactions', title:'Help is always one tap away', text:'Guide replays this tour. Settings holds your account options.' },
   { center:true, final:true, title:'What Spoon Bank gives you' }
 ];
 let tourState = null;
@@ -1233,29 +1406,72 @@ fbForm.addEventListener('submit', async (e) => {
 });
 
 /* ---------- settings dialog ---------- */
-const dlg = $('#settings');
+const dlg = $('#settings'), moneyDlg = $('#money');
 function openSettings(){
-  $('#moneyNote').textContent = API.on && API.user && !DEMO
-    ? '🔒 Only you can see your earnings and savings. They’re encrypted with your password before they leave this device.'
-    : (DEMO ? 'These are Maya’s example numbers.' : 'Saved only on this device.');
   $('#loadSample').textContent = DEMO ? 'Exit Maya’s demo' : 'Preview Maya’s demo';
   const st = state.settings;
-  $('#sName').value = st.name; $('#sEarn').value = st.dailyEarn; $('#sGoal').value = st.billsGoal; $('#sBuf').value = st.buffer;
+  $('#sName').value = st.name;
   $('#confirmClear').hidden = true;
   $('#emailField').hidden = !(API.on && API.user); $('#sEmail').value = st.email || '';
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open','');
 }
 function closeSettings(){ if (dlg.open) dlg.close ? dlg.close() : dlg.removeAttribute('open'); }
+function updateMoneySummary(){
+  const plan = spendingPlan(state.settings, todayKey());
+  $('#moneyPlan').replaceChildren(
+    h('h3',null,'Today’s spending plan'),
+    plan
+      ? h('div',null,
+          h('p',{class:'amt'}, npr(plan.budget), h('span',{class:'of'}, ' today')),
+          h('p',null,'Afternoon ' + npr(plan.afternoon) + ' · Evening ' + npr(plan.evening)))
+      : h('p',null,'Set a daily allowance or monthly rent & bills to see today’s plan.'));
+  $('#mBuffer').textContent = npr(state.settings.buffer);
+}
+function openMoney(){
+  if (DEMO) return;
+  const st = state.settings;
+  $('#moneyNote').textContent = API.on && API.user
+    ? '🔒 Only you can see these amounts. They’re encrypted with your password before they leave this device.'
+    : 'Saved only on this device.';
+  $('#mEarn').value = st.dailyEarn;
+  $('#mGoal').value = st.billsGoal;
+  $('#mBudget').value = st.dailyBudget || '';
+  $('#mAdjust').value = '';
+  $('#moneyError').textContent = '';
+  updateMoneySummary();
+  if (moneyDlg.showModal) moneyDlg.showModal(); else moneyDlg.setAttribute('open','');
+}
+function closeMoney(){ if (moneyDlg.open) moneyDlg.close ? moneyDlg.close() : moneyDlg.removeAttribute('open'); }
 $('#openSettings').addEventListener('click', openSettings);
 $('#closeSettings').addEventListener('click', closeSettings);
 $('#saveSettings').addEventListener('click', async () => {
-  const num = (id, def) => { const x = Number($(id).value); return Number.isFinite(x) && x >= 0 ? x : def; };
+  const before = stateSnapshot();
   const st = state.settings;
   st.name = $('#sName').value.trim().slice(0,40);
   if (API.on && API.user) st.email = $('#sEmail').value.trim();
-  st.dailyEarn = num('#sEarn', st.dailyEarn); st.billsGoal = num('#sGoal', st.billsGoal); st.buffer = num('#sBuf', st.buffer);
-  closeSettings(); await saveSettings(); toast('Settings saved'); await refresh();
+  if (!await saveUndoableSettings(before, 'settings')) return;
+  closeSettings(); toast('Settings saved'); await refresh();
 });
+$('#openMoney').addEventListener('click', openMoney);
+$('#closeMoney').addEventListener('click', closeMoney);
+$('#saveMoney').addEventListener('click', async () => {
+  const before = stateSnapshot(), st = state.settings;
+  const amount = (id, fallback) => {
+    const raw = $(id).value;
+    if (raw === '') return 0;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? value : fallback;
+  };
+  st.dailyEarn = amount('#mEarn', st.dailyEarn);
+  st.billsGoal = amount('#mGoal', st.billsGoal);
+  st.dailyBudget = amount('#mBudget', st.dailyBudget);
+  if (!await saveUndoableSettings(before, 'money settings')) return;
+  closeMoney(); toast('Money settings saved'); await refresh();
+});
+$('#addMoney').addEventListener('click', () => adjustBuffer(1));
+$('#takeMoney').addEventListener('click', () => adjustBuffer(-1));
+$('#undoChange').addEventListener('click', undoLastChange);
+$('#undoMoney').addEventListener('click', undoLastChange);
 $('#loadSample').addEventListener('click', () => DEMO ? exitDemo() : enterDemo());
 $('#askClear').addEventListener('click', () => { $('#confirmClear').hidden = false; $('#doClear').focus(); });
 $('#keepData').addEventListener('click', () => { $('#confirmClear').hidden = true; });
@@ -1282,6 +1498,7 @@ $('#signOut').addEventListener('click', signOut);
     state = { checkins:{}, settings: defaultSettings() };
     useBrowserVoice();
     if (me.authenticated){
+      undoStack.length = 0;
       API.user = me.user;
       try { await loadAccountData(); } catch(e){ toast(e.message); }
       syncDraftFromToday();
