@@ -52,6 +52,9 @@ h1,h2,h3{font-family:var(--font-head);letter-spacing:-.01em}
 .chartdata{margin-top:10px}.chartdata summary{cursor:pointer;font-weight:600}
 .charttable{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:8px}
 .charttable th,.charttable td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line-soft)}
+.chartdata{margin-top:10px}.chartdata summary{cursor:pointer;font-weight:600}
+.charttable{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:8px}
+.charttable th,.charttable td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line-soft)}
 svg.i{width:22px;height:22px;flex:none}
 
 /* ---------- header and navigation ---------- */

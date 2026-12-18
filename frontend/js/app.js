@@ -568,6 +568,7 @@ function chart(){
   for (let i = 0; i < 21; i++){ const k = addDays(start, i); cols.push({ k, v:S(k), kind:'past' }); }
   fc.forEach(d => { if (d.date === t) cols[20] = { k:t, v:d.spoons, lo:d.lo, hi:d.hi, kind:'fc' }; else cols.push({ k:d.date, v:d.spoons, lo:d.lo, hi:d.hi, kind:'fc' }); });
   chart._cols = cols;
+  chart._cols = cols;
   const W = 720, H = 230, L = 34, R = 10, T = 14, B = 34;
   const cw = (W - L - R) / cols.length, y = v => T + (H - T - B) * (1 - v/10);
   const ns = 'http://www.w3.org/2000/svg';
@@ -591,6 +592,23 @@ function chart(){
     if (d.getDay() === 1 || c.k === t) add('text',{x:L+i*cw+cw/2, y:H-12, 'text-anchor':'middle', 'font-size':11, fill: c.k === t ? 'var(--ink)' : 'var(--muted)', 'font-weight': c.k === t ? 700 : 400}, c.k === t ? 'Today' : WD[d.getDay()] + ' ' + d.getDate());
   });
   return svg;
+}
+
+// A table version of the chart, for people who cannot read the picture.
+function chartTable(){
+  const t = todayKey();
+  const r1 = x => Math.round(x * 10) / 10;
+  const rows = (chart._cols || []).filter(c => c.v != null);
+  const tbl = h('table',{class:'charttable'},
+    h('caption',{class:'sr'}, 'Spoons per day: the last three weeks, then the forecast with its likely range'),
+    h('thead',null, h('tr',null, h('th',{scope:'col'},'Day'), h('th',{scope:'col'},'Spoons (out of 10)'), h('th',{scope:'col'},'Kind'))),
+    h('tbody',null, rows.map(c => {
+      const d = parseKey(c.k);
+      const label = (c.k === t ? 'Today, ' : '') + WD_LONG[d.getDay()] + ' ' + d.getDate();
+      const val = c.kind === 'fc' && c.lo != null ? r1(c.v) + ' (likely ' + r1(c.lo) + ' to ' + r1(c.hi) + ')' : String(r1(c.v));
+      return h('tr',null, h('th',{scope:'row'}, label), h('td',null,val), h('td',null, c.kind === 'fc' ? 'Forecast' : 'Checked in'));
+    })));
+  return h('details',{class:'chartdata'}, h('summary',null,'Show as a table'), tbl);
 }
 
 // A table version of the chart, for people who cannot read the picture.
@@ -744,7 +762,7 @@ function renderForecast(){
       d.actual ? null : h('p',{class:'range'}, 'Best guess ' + d.spoons + ' spoons, likely between ' + d.lo + ' and ' + d.hi + '.'),
       h('ul',null, d.reasons.map(r => h('li',null,r)))));
   });
-  const chartCard = h('div',{class:'card chartcard'}, h('h3',null,'Your last three weeks and what’s ahead'), h('div',{class:'chartwrap'}, chart()), chartTable(),
+  const chartCard = h('div',{class:'card chartcard'}, h('h3',null,'Your last three weeks and what’s ahead'), h('div',{class:'chartwrap'}, chart()), chartTable(), chartTable(),
     h('div',{class:'legend'}, h('span',null, h('i',{style:'background:var(--brand)'}), 'Checked in'), h('span',null, h('i',{style:'background:var(--brand);opacity:.3;outline:1px dashed var(--brand)'}), 'Forecast, with likely range'), h('span',null, h('i',{style:'background:var(--sun)'}), 'Today')));
   const I = derived.info || { n:0, crashCount:0 };
   const how = h('div',{class:'card how'}, h('h3',null,'How the forecast works'));
