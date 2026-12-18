@@ -49,7 +49,7 @@ function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add
 
 /* ---------- state ---------- */
 const LKEY = 'spoonbank:v1';
-const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, buffer:0, dailyBudget:0, spent:{}, items:{}, overrides:{}, sample:false, updatedAt:0});
+const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, dailyEarnLow:0, medication:0, therapy:0, transport:0, buffer:0, dailyBudget:0, spent:{}, items:{}, overrides:{}, sample:false, updatedAt:0});
 let state = { checkins:{}, settings: defaultSettings() };
 const undoStack = [];
 let undoBusy = false;
@@ -72,7 +72,7 @@ function cleanSettings(o){
   const num = (v, def) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : def; };
   const ov = {};
   if (o.overrides && typeof o.overrides === 'object') for (const k in o.overrides){ if (/^\d{4}-\d{2}-\d{2}$/.test(k) && ['work','light','rest'].includes(o.overrides[k])) ov[k] = o.overrides[k]; }
-  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), dailyBudget: num(o.dailyBudget, 0), spent: cleanSpent(o.spent), items: cleanItems(o.items), overrides: ov, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
+  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), dailyEarnLow: num(o.dailyEarnLow, 0), medication: num(o.medication, 0), therapy: num(o.therapy, 0), transport: num(o.transport, 0), buffer: num(o.buffer, 0), dailyBudget: num(o.dailyBudget, 0), spent: cleanSpent(o.spent), items: cleanItems(o.items), overrides: ov, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
 }
 function loadLocal(){
   try{
@@ -208,11 +208,11 @@ async function loadAccountData(){
 }
 async function apiPutSettings(){
   if (!MONEY.key){ MONEY.locked = true; render(); return false; }
-  const { dailyEarn, billsGoal, buffer, dailyBudget, spent, items, ...rest } = state.settings;
+  const { dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, spent, items, ...rest } = state.settings;
   try{
-    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, buffer, dailyBudget, spent, items }) };
+    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, spent, items }) };
     const s = await api('/api/settings/?' + tq(), { method:'PUT', body });
-    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, buffer, dailyBudget, spent, items };
+    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, spent, items };
     MONEY.box = s.moneyBox || ''; setSync('server'); return true;
   }catch(e){ toast(e.message); setSync('error'); return false; }
 }
@@ -368,6 +368,10 @@ function setMoney(m){
   const d = defaultSettings(), num = (v, def) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : def; };
   state.settings.dailyEarn = num(m && m.dailyEarn, d.dailyEarn);
   state.settings.billsGoal = num(m && m.billsGoal, d.billsGoal);
+  state.settings.dailyEarnLow = num(m && m.dailyEarnLow, 0);
+  state.settings.medication = num(m && m.medication, 0);
+  state.settings.therapy = num(m && m.therapy, 0);
+  state.settings.transport = num(m && m.transport, 0);
   state.settings.buffer = num(m && m.buffer, 0);
   state.settings.dailyBudget = num(m && m.dailyBudget, 0);
   state.settings.spent = cleanSpent(m && m.spent);
