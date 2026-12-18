@@ -42,7 +42,9 @@ const MESSAGES = [
   'No machine-learning model has been trained on the server yet, so this uses pattern rules. Run “python manage.py train_forecaster” to switch to the model.',
   'It was trained on 3 real and 300 simulated people. On simulated people it had never seen, it was off by 1.2 spoons on average, versus 1.3 for simply guessing their usual level, and its 80% range held the true value 80% of the time.',
   'Your money details were saved with an older password, so they can’t be opened. Please enter them again in Money.',
-  'Your account was deleted.', 'Thank you! Your feedback was sent.', 'All data cleared', 'Exit the demo first. The demo doesn’t change your data.',
+  'Your account was deleted.', 'You haven’t logged yesterday’s spending yet.', 'Open Money', 'Your money details',
+  'Hard-day savings buffer: NPR 1,500 · covers 1 hard day', 'Money – Spoon Bank', 'Money (demo) – Spoon Bank',
+  'In Maya’s demo you can look around Money, but amounts can’t be changed.', 'Check-in, Forecast, Week plan and Money are always here.', 'Thank you! Your feedback was sent.', 'All data cleared', 'Exit the demo first. The demo doesn’t change your data.',
 ];
 
 test('every situational message has a Nepali version', () => {
