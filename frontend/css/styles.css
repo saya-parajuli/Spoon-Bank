@@ -82,7 +82,7 @@ svg.i{width:22px;height:22px;flex:none}
   .iconbtn{padding:8px 11px}
   /* tabs move to a bottom bar, within thumb reach */
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;border-radius:0;padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));background:var(--surface);border-top:1px solid var(--line);justify-content:space-around;gap:0}
-  .tab{flex:1;flex-direction:column;gap:2px;font-size:.78rem;padding:6px 4px;border-radius:12px}
+  .tab{flex:1;min-width:0;flex-direction:column;gap:2px;font-size:.74rem;padding:6px 4px;border-radius:12px}
   .tab svg{width:24px;height:24px}
   .tab[aria-current="page"]{box-shadow:none;background:var(--brand-soft)}
   main{padding-bottom:110px !important}
@@ -226,6 +226,20 @@ dialog h2{margin:0 0 12px}
 .money-buffer{border-top:1px solid var(--line);margin:18px 0;padding-top:14px}
 .money-buffer h3{margin:0 0 4px}
 .money-buffer .amt{margin:0 0 12px}
+.expense-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.expense-summary h2{font-size:.92rem;margin:0 0 4px;color:var(--ink-soft)}
+.expense-summary .amt{margin:0}
+.expense-split{grid-column:1/-1;margin:0;color:var(--ink-soft)}
+.expense-form{margin-bottom:16px}
+.expense-form h3{margin:0 0 10px}
+.expense-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px}
+.expense-list{margin-bottom:16px}
+.expense-list h2,.expense-yesterday-title{font-size:1.15rem;margin:0 0 10px}
+.expense-list ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.expense-item{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line-soft);padding-top:8px}
+.expense-description{flex:1;min-width:0;overflow-wrap:anywhere}
+.empty-expenses{margin:0;color:var(--ink-soft)}
+.expense-yesterday-title .of{font-family:var(--font-body);font-size:.9rem;font-weight:400}
 .field{display:grid;gap:4px;margin-bottom:14px}
 .field label{font-weight:700;font-size:.95rem}
 .field small{color:var(--muted)}
@@ -236,6 +250,11 @@ dialog h2{margin:0 0 12px}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:999px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .2s;width:max-content;max-width:90vw;text-align:center;z-index:60}
 @media (max-width:720px){.toast{bottom:calc(92px + env(safe-area-inset-bottom,0px))}}
 .toast.show{opacity:1}
+@media (max-width:520px){
+  .expense-summary{grid-template-columns:1fr}
+  .expense-split{grid-column:auto}
+  .expense-fields{grid-template-columns:1fr;gap:0}
+}
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
 
 /* feedback form */

@@ -32,6 +32,7 @@ const pad = n => String(n).padStart(2,'0');
 const keyOf = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const parseKey = k => { const [y,m,d] = k.split('-').map(Number); return new Date(y, m-1, d); };
 const todayKey = () => keyOf(new Date());
+let observedDay = todayKey();
 const addDays = (k, n) => { const d = parseKey(k); d.setDate(d.getDate()+n); return keyOf(d); };
 const dayDiff = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 86400000);
 const WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -48,7 +49,7 @@ function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add
 
 /* ---------- state ---------- */
 const LKEY = 'spoonbank:v1';
-const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, buffer:0, dailyBudget:0, spent:{}, overrides:{}, sample:false, updatedAt:0});
+const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, buffer:0, dailyBudget:0, spent:{}, items:{}, overrides:{}, sample:false, updatedAt:0});
 let state = { checkins:{}, settings: defaultSettings() };
 const undoStack = [];
 let undoBusy = false;
@@ -71,7 +72,7 @@ function cleanSettings(o){
   const num = (v, def) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : def; };
   const ov = {};
   if (o.overrides && typeof o.overrides === 'object') for (const k in o.overrides){ if (/^\d{4}-\d{2}-\d{2}$/.test(k) && ['work','light','rest'].includes(o.overrides[k])) ov[k] = o.overrides[k]; }
-  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), dailyBudget: num(o.dailyBudget, 0), spent: cleanSpent(o.spent), overrides: ov, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
+  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), buffer: num(o.buffer, 0), dailyBudget: num(o.dailyBudget, 0), spent: cleanSpent(o.spent), items: cleanItems(o.items), overrides: ov, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
 }
 function loadLocal(){
   try{
@@ -201,15 +202,17 @@ async function loadAccountData(){
   MONEY.salt = st.moneySalt || (API.user && API.user.moneySalt) || '';
   if (!MONEY.key && API.user) MONEY.key = await keyGet(API.user.username);
   await unlockMoney();
+  if (rollExpenseData(todayKey())) await saveSettings();
+  observedDay = todayKey();
   if (MONEY.err){ toast(MONEY.err); MONEY.err = ''; }
 }
 async function apiPutSettings(){
   if (!MONEY.key){ MONEY.locked = true; render(); return false; }
-  const { dailyEarn, billsGoal, buffer, dailyBudget, spent, ...rest } = state.settings;
+  const { dailyEarn, billsGoal, buffer, dailyBudget, spent, items, ...rest } = state.settings;
   try{
-    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, buffer, dailyBudget, spent }) };
+    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, buffer, dailyBudget, spent, items }) };
     const s = await api('/api/settings/?' + tq(), { method:'PUT', body });
-    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, buffer, dailyBudget, spent };
+    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, buffer, dailyBudget, spent, items };
     MONEY.box = s.moneyBox || ''; setSync('server'); return true;
   }catch(e){ toast(e.message); setSync('error'); return false; }
 }
@@ -368,6 +371,7 @@ function setMoney(m){
   state.settings.buffer = num(m && m.buffer, 0);
   state.settings.dailyBudget = num(m && m.dailyBudget, 0);
   state.settings.spent = cleanSpent(m && m.spent);
+  state.settings.items = cleanItems(m && m.items);
 }
 // Open the money details with this browser's key. Returns false if the password is needed first.
 async function unlockMoney(){
@@ -454,13 +458,29 @@ function addMoneyOptions(days, st){
 }
 
 /* ---------- daily spending plan ----------
-   Yesterday's spending is asked once, on the first visit of a new day. Over- or under-spending is
-   spread over the next 3 days (so one bad day doesn't wreck tomorrow), and today's budget is split
-   into afternoon and evening. The log lives inside the encrypted money box: the server never sees it. */
+   Daily totals carry over across 3 days, while item details are kept only for today and yesterday.
+   The spending history and itemised entries live inside the encrypted money box for account sync. */
 function trimSpent(m){ return Spending.trimLog(m, todayKey(), addDays); }
 function cleanSpent(o){ return Spending.cleanLog(o, todayKey(), addDays); }
+function cleanItems(o){ return Spending.cleanItems(o, todayKey(), addDays); }
 const dailyAllowance = st => Spending.allowance(st);
 function spendingPlan(st, today){ return Spending.plan(st, today, addDays); }
+function rollExpenseData(day){
+  const result = Spending.rollover(state.settings.spent, state.settings.items, day, addDays);
+  const changed = JSON.stringify(result.spent) !== JSON.stringify(state.settings.spent)
+    || JSON.stringify(result.items) !== JSON.stringify(state.settings.items);
+  state.settings.spent = result.spent;
+  state.settings.items = result.items;
+  return changed;
+}
+function liveBudget(st, day, now = new Date()){
+  const plan = spendingPlan(st, day);
+  if (!plan) return null;
+  const spent = Spending.total(st.spent, st.items, day);
+  const remaining = Spending.remaining(plan.budget, spent);
+  return { plan, spent, remaining, split:Spending.splitRemaining(remaining, now.getHours()) };
+}
+function remainingLabel(amount){ return amount < 0 ? 'Over by ' + npr(-amount) : npr(amount); }
 async function logSpent(day, amount){ // amount: a number, or null for "skip"
   const before = stateSnapshot();
   state.settings.spent[day] = amount;
@@ -472,14 +492,14 @@ async function logSpent(day, amount){ // amount: a number, or null for "skip"
 function spendPrompt(){
   if (DEMO || (API.on && !API.user)) return null;
   const st = state.settings, t = todayKey(), y = addDays(t, -1);
-  if (!(dailyAllowance(st) > 0) || y in st.spent) return null;
+  if (!(dailyAllowance(st) > 0) || y in st.spent || (st.items[y] && st.items[y].length)) return null;
   const first = Object.keys(state.checkins).sort()[0];
   if (!first || first > y) return null; // brand-new users aren't asked about days before they started
   const input = h('input',{id:'spendIn', type:'number', min:'0', step:'10', inputmode:'numeric', 'aria-label':'Amount spent in NPR', value: spendPrompt._val || '',
     oninput: e => { spendPrompt._val = e.target.value; }});
   return h('div',{class:'card'},
-    h('h2',{style:'margin:0 0 4px'}, 'How much did you spend on ' + WD_LONG[wdOf(y)] + '?'),
-    h('p',{style:'margin:0 0 12px;color:var(--ink-soft)'}, 'Your best guess is fine. It sets today’s budget for the afternoon and evening.'),
+    h('h2',{style:'margin:0 0 4px'}, 'You didn’t log anything yesterday.'),
+    h('p',{style:'margin:0 0 12px;color:var(--ink-soft)'}, 'Spent nothing, or add an amount?'),
     h('div',{class:'field'}, h('label',{for:'spendIn'}, 'Spent (NPR)'), input),
     h('div',{class:'row'},
       h('button',{class:'btn primary', type:'button', onclick: () => {
@@ -492,13 +512,14 @@ function spendPrompt(){
 }
 function budgetCard(){
   if (DEMO || (API.on && !API.user)) return null;
-  const P = spendingPlan(state.settings, todayKey());
-  if (!P) return null;
+  const live = liveBudget(state.settings, todayKey());
+  if (!live) return null;
+  const { plan:P } = live;
   const adj = P.adjust === 0 ? 'on track' : (P.adjust > 0 ? '+ ' : '− ') + npr(Math.abs(P.adjust)) + ' from recent days';
   return h('div',{class:'card'},
     h('h3',{style:'margin:0 0 6px'}, 'Today’s spending plan'),
-    h('p',{class:'amt', style:'margin:0'}, npr(P.budget), h('span',{class:'of'}, ' today (' + adj + ')')),
-    h('p',{style:'margin:8px 0 0'}, 'Afternoon ' + npr(P.afternoon) + ' · Evening ' + npr(P.evening)),
+    h('p',{class:'amt', style:'margin:0'}, remainingLabel(live.remaining), h('span',{class:'of'}, ' remaining from ' + npr(P.budget) + ' today (' + adj + ')')),
+    h('p',{style:'margin:8px 0 0'}, 'Afternoon ' + npr(live.split.afternoon) + ' · Evening ' + npr(live.split.evening)),
     state.settings.dailyBudget > 0 ? null : h('p',{style:'margin:8px 0 0;font-size:.9rem;color:var(--muted)'}, 'Based on your monthly bills ÷ 30. Set a daily spending allowance in Money.'));
 }
 
@@ -901,12 +922,69 @@ function renderWeek(){
   return [head, sampleBanner(), bar, legend, buffer, h('h2',{class:'sr'}, 'Day by day plan'), grid];
 }
 
+function expenseForm(day, title){
+  renderExpenses._drafts = renderExpenses._drafts || {};
+  const draftExpense = renderExpenses._drafts[day] || { amount:'', note:'' };
+  const amount = h('input',{id:'expense-amount-' + day, type:'number', min:'0', max:'100000000', step:'1', inputmode:'numeric', required:true, value:draftExpense.amount});
+  const note = h('input',{id:'expense-note-' + day, type:'text', maxlength:'40', value:draftExpense.note});
+  amount.addEventListener('input', () => { draftExpense.amount = amount.value; });
+  note.addEventListener('input', () => { draftExpense.note = note.value; });
+  return h('form',{class:'card expense-form', onsubmit:e => {
+    e.preventDefault();
+    const value = Number(amount.value);
+    if (amount.value === '' || !Number.isFinite(value) || value < 0 || value > 1e8){
+      toast('Enter an amount from NPR 0 to NPR 100,000,000.');
+      amount.focus();
+      return;
+    }
+    addExpense(day, Math.round(value), note.value);
+  }},
+    h('h3',null,title),
+    h('div',{class:'expense-fields'},
+      h('div',{class:'field'}, h('label',{for:amount.id}, 'Amount (NPR)'), amount),
+      h('div',{class:'field'}, h('label',{for:note.id}, 'Note (optional)'), note)),
+    h('button',{class:'btn primary', type:'submit'}, 'Add expense'));
+}
+function expenseList(day, title){
+  const expenses = (state.settings.items || {})[day] || [];
+  const rows = expenses.slice().reverse().map(item => h('li',{class:'expense-item'},
+    h('span',{class:'expense-description'}, item.note || 'Expense'),
+    h('span',null,npr(item.amount)),
+    h('button',{class:'btn small', type:'button', onclick:() => deleteExpense(day, item.id), 'aria-label':'Delete ' + (item.note || 'expense') + ', ' + npr(item.amount)}, 'Delete')));
+  return h('section',{class:'card expense-list', 'aria-labelledby':'expense-list-' + day},
+    h('h2',{id:'expense-list-' + day},title),
+    rows.length ? h('ul',null,rows) : h('p',{class:'empty-expenses'},'No itemised expenses logged yet.'));
+}
+function renderExpenses(){
+  const today = todayKey(), yesterday = addDays(today, -1);
+  const live = liveBudget(state.settings, today);
+  const summary = h('div',{class:'card expense-summary'},
+    h('div',null,h('h2',null,'Spent so far'),h('p',{class:'amt'},npr(live ? live.spent : Spending.total(state.settings.spent, state.settings.items, today)))),
+    h('div',null,h('h2',null,'Today’s budget'),h('p',{class:'amt'},live ? npr(live.plan.budget) : 'Set a budget in Money')),
+    h('div',null,h('h2',null,'Remaining'),h('p',{class:'amt'},live ? remainingLabel(live.remaining) : '—')),
+    live ? h('p',{class:'expense-split'},'Afternoon ' + npr(live.split.afternoon) + ' · Evening ' + npr(live.split.evening)) : null);
+  const yesterdayTotal = Spending.total(state.settings.spent, state.settings.items, yesterday);
+  const yesterdayHeading = h('h2',{class:'expense-yesterday-title'}, 'Yesterday',
+    state.settings.spent[yesterday] != null || (state.settings.items || {})[yesterday]
+      ? h('span',{class:'of'}, ' · ' + npr(yesterdayTotal) + ' spent') : null);
+  return [
+    h('div',{class:'headrow'},h('div',null,h('h1',null,'Expenses'),h('p',{class:'lede'},'Log spending as it happens. Entries are saved privately on this device or inside your encrypted account data.'))),
+    summary,
+    expenseForm(today,'Add an expense today'),
+    expenseList(today,'Today'),
+    h('section',{class:'expense-yesterday'},yesterdayHeading,expenseForm(yesterday,'Add an expense to yesterday'),expenseList(yesterday,'Yesterday’s expenses'))
+  ];
+}
+
 function render(){
   // remember which control had keyboard focus, so it keeps focus after the screen updates
   const fid = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fid : null;
   const gate = API.on && !DEMO && (!API.user || !!resetParams);
   const locked = !gate && API.on && !DEMO && MONEY.locked;
   document.querySelector('.tabs').hidden = gate || locked;
+  document.querySelectorAll('.tab').forEach(b => {
+    b.hidden = DEMO && b.dataset.view === 'expenses';
+  });
   $('#openSettings').hidden = gate || locked;
   $('#openMoney').hidden = gate || locked || DEMO;
   const undoButton = $('#undoChange');
@@ -922,18 +1000,51 @@ function render(){
   if (gate){ $('#sync').textContent = 'Not signed in'; document.title = 'Sign in – Spoon Bank'; $('#main').replaceChildren(...renderAuth()); return; }
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
   const main = $('#main');
-  const kids = view === 'forecast' ? renderForecast() : view === 'week' ? renderWeek() : renderCheckin();
-  document.title = ({checkin:'Check-in', forecast:'Energy forecast', week:'Week plan'})[view] + (DEMO ? ' (demo)' : '') + ' – Spoon Bank';
+  const kids = view === 'forecast' ? renderForecast() : view === 'week' ? renderWeek() : view === 'expenses' ? renderExpenses() : renderCheckin();
+  document.title = ({checkin:'Check-in', forecast:'Energy forecast', week:'Week plan', expenses:'Expenses'})[view] + (DEMO ? ' (demo)' : '') + ' – Spoon Bank';
   main.replaceChildren(...kids.filter(Boolean));
   updateMoneySummary();
   if (fid){ const el = document.querySelector('[data-fid="' + fid + '"]'); if (el) el.focus(); }
 }
 // after switching tabs, move focus to the new page's heading so screen readers announce it
 function focusHeading(){ const t = document.querySelector('main h1'); if (t){ t.setAttribute('tabindex','-1'); t.focus({preventScroll:true}); } }
-function go(v){ view = v; if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v); render(); window.scrollTo(0,0); focusHeading(); }
+function go(v){
+  if (!['checkin','forecast','week','expenses'].includes(v) || (DEMO && v === 'expenses')) return;
+  view = v;
+  if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
+  render(); window.scrollTo(0,0); focusHeading();
+}
 
 /* ---------- actions ---------- */
 function syncDraftFromToday(){ const c = state.checkins[todayKey()]; if (c){ draft.energy = c.energy; draft.pain = c.pain; draft.focus = c.focus; } }
+function newExpenseId(){
+  return window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
+}
+async function addExpense(day, amount, note){
+  if (DEMO || (day !== todayKey() && day !== addDays(todayKey(), -1))) return;
+  const before = stateSnapshot();
+  const result = Spending.addItem(state.settings.items, state.settings.spent, day, {
+    id:newExpenseId(), amount, note:String(note || '').trim().slice(0,40)
+  });
+  if (!result.added){ toast('This day already has 30 expenses, or the amount is invalid.'); return; }
+  state.settings.items = result.items;
+  state.settings.spent = result.spent;
+  if (!await saveUndoableSettings(before, 'expense')) return;
+  renderExpenses._drafts[day] = { amount:'', note:'' };
+  toast('Expense added');
+  await refresh();
+}
+async function deleteExpense(day, id){
+  if (DEMO) return;
+  const before = stateSnapshot();
+  const result = Spending.deleteItem(state.settings.items, state.settings.spent, day, id);
+  if (!result.deleted) return;
+  state.settings.items = result.items;
+  state.settings.spent = result.spent;
+  if (!await saveUndoableSettings(before, 'expense')) return;
+  toast('Expense deleted');
+  await refresh();
+}
 async function saveCheckin(){
   const before = stateSnapshot(), wasCheckedIn = !!state.checkins[todayKey()];
   let c = { date: todayKey(), energy: draft.energy, pain: draft.pain, focus: draft.focus, source: draft.source, at: Date.now() };
@@ -1268,7 +1379,7 @@ async function enterDemo(quiet){
 async function exitDemo(quiet){
   if (!DEMO) return;
   const r = DEMO.real; DEMO = null;
-  state = r.state; derived = r.derived; view = r.view === 'forecast' || r.view === 'week' ? r.view : 'checkin';
+  state = r.state; derived = r.derived; view = ['checkin','forecast','week','expenses'].includes(r.view) ? r.view : 'checkin';
   renderCheckin._note = ''; renderCheckin._text = '';
   syncDraftFromToday(); history.replaceState(null, '', '#' + view);
   await refresh(); window.scrollTo(0,0);
@@ -1469,13 +1580,13 @@ function openSettings(){
 }
 function closeSettings(){ if (dlg.open) dlg.close ? dlg.close() : dlg.removeAttribute('open'); }
 function updateMoneySummary(){
-  const plan = spendingPlan(state.settings, todayKey());
+  const live = liveBudget(state.settings, todayKey());
   $('#moneyPlan').replaceChildren(
     h('h3',null,'Today’s spending plan'),
-    plan
+    live
       ? h('div',null,
-          h('p',{class:'amt'}, npr(plan.budget), h('span',{class:'of'}, ' today')),
-          h('p',null,'Afternoon ' + npr(plan.afternoon) + ' · Evening ' + npr(plan.evening)))
+          h('p',{class:'amt'}, remainingLabel(live.remaining), h('span',{class:'of'}, ' remaining from ' + npr(live.plan.budget) + ' today')),
+          h('p',null,'Afternoon ' + npr(live.split.afternoon) + ' · Evening ' + npr(live.split.evening)))
       : h('p',null,'Set a daily allowance or monthly rent & bills to see today’s plan.'));
   $('#mBuffer').textContent = npr(state.settings.buffer);
 }
@@ -1543,9 +1654,21 @@ $('#doDelete').addEventListener('click', async () => {
 
 /* ---------- boot ---------- */
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));
-window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (['checkin','forecast','week'].includes(v) && v !== view){ view = v; render(); } });
-loadLocal(); pruneOverrides(); syncDraftFromToday();
-{ const v = location.hash.slice(1); if (['checkin','forecast','week'].includes(v)) view = v; }
+window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (['checkin','forecast','week','expenses'].includes(v) && !(DEMO && v === 'expenses') && v !== view){ view = v; render(); } });
+loadLocal(); pruneOverrides(); if (rollExpenseData(todayKey())) saveLocal(); syncDraftFromToday();
+{ const v = location.hash.slice(1); if (['checkin','forecast','week','expenses'].includes(v)) view = v; }
+function checkDayRollover(){
+  const day = todayKey();
+  if (day === observedDay) return;
+  observedDay = day;
+  if (DEMO){ refresh(); return; }
+  const changed = rollExpenseData(day);
+  if (changed && !(API.on && !API.user)) saveSettings();
+  refresh();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDayRollover(); });
+window.addEventListener('focus', checkDayRollover);
+setInterval(checkDayRollover, 60000);
 const useBrowserVoice = () => { const w = webSpeechAdapter(); if (w) wireDictation(w); };
 $('#signOut').addEventListener('click', signOut);
 (async () => {

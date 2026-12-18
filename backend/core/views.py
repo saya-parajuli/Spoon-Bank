@@ -20,6 +20,8 @@ from .parsing import parse_checkin
 from .sample import maya_checkins
 
 TYPES = {"work", "light", "rest"}
+# Fits 60 itemised expenses with 40-character notes, 14 daily totals, and AES-GCM/base64 overhead.
+MAX_MONEY_BOX_CHARS = 20_000
 
 
 def _today(request):
@@ -95,7 +97,7 @@ def settings_view(request):
             request.user.save(update_fields=["email"])
         if "moneyBox" in d:
             box = str(d.get("moneyBox") or "")
-            if box and (not box.startswith("v1.") or len(box) > 4000):
+            if box and (not box.startswith("v1.") or len(box) > MAX_MONEY_BOX_CHARS):
                 return Response({"error": "Money details must be encrypted by the app."}, status=400)
             p.money_box = box
             if box:
