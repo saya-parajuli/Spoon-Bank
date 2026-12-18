@@ -425,7 +425,7 @@ function renderUnlock(){
 // here, because only this browser can read the person's money details.
 function applyMoney(P, st){
   if (!P) return P;
-  const earn = st.dailyEarn, days = P.days.map(d => ({ ...d }));
+  const earn = Runway.restDayCost(st), days = P.days.map(d => ({ ...d }));
   const r100 = x => Math.round(x / 100) * 100;
   const hard = days.reduce((s, x) => s + (x.type === 'rest' ? 1 : (x.pLow || 0) * (x.type === 'light' ? 0.6 : 1)), 0);
   const needed = r100(hard * earn), gap = Math.max(0, needed - st.buffer);
@@ -627,7 +627,7 @@ function plan(){
     if (ov && ov !== type){ type = ov; why.push('You changed this from “' + TYPE[suggested].pill + '”.'); }
     types.push({ ...d, type, suggested, overridden: !!(ov && ov !== suggested), why: why.concat(d.reasons) });
   }
-  const earn = st.dailyEarn;
+  const earn = Runway.restDayCost(st);
   const HW = CONFIG.hardDayChance;
   const hardW = d => d.type === 'rest' ? HW.rest : d.type === 'light' ? (d.conf === 'uncertain' ? HW.uncertainLight : HW.light) : HW.work;
   const hard = types.reduce((s,d)=>s+hardW(d),0);
