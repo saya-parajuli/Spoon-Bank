@@ -139,6 +139,8 @@ Daily earnings, the rent and bills goal, the daily spending allowance, the last 
 - **After a password reset, the old key is gone**, so the user enters their money details again. Check-ins aren't affected.
 - Values saved before encryption existed are handed back to their owner once, encrypted in their browser, and then wiped from the database. To wipe any left over from people who haven't signed in since: `python manage.py purge_plaintext_money` (those people re-enter their money details).
 
+Use **Money** in the header to view today's spending plan, set the daily allowance, and add or take a chosen amount from the buffer. **Undo** reverses up to ten recent check-in, plan, settings, and money changes until you sign out or reload the app.
+
 Check-ins (energy, pain, focus) are stored normally so the forecast can learn from them, and the admin can see them.
 
 ## Design and first-time guide
