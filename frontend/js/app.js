@@ -904,10 +904,10 @@ function renderWeek(){
   const bar = h('div',{class:'weekbar', role:'img', 'aria-label': P.counts.work + ' work days, ' + P.counts.light + ' light days, ' + P.counts.rest + ' rest days'},
     h('span',{class:'wk-work', style:'flex:' + P.counts.work}), h('span',{class:'wk-light', style:'flex:' + P.counts.light}), h('span',{class:'wk-rest', style:'flex:' + P.counts.rest}));
   const legend = h('div',{class:'legend'}, h('span',null, h('i',{class:'wk-work'}), 'Work (' + P.counts.work + 'd)'), h('span',null, h('i',{class:'wk-light'}), 'Light work (' + P.counts.light + 'd)'), h('span',null, h('i',{class:'wk-rest'}), 'Planned rest (' + P.counts.rest + 'd)'), h('span',null, 'Saving ' + npr(P.planned) + ' this week'), (derived.info && derived.info.planMethod) ? h('span',null, derived.info.planMethod) : null);
-  const hardDays = st.dailyEarn ? Math.floor(st.buffer / st.dailyEarn) : 0;
+  const RW = Runway.runway(st);
   const t = todayKey();
   const buffer = h('p',{class:'bufline'},
-    'Hard-day savings buffer: ' + npr(st.buffer) + ' · covers ' + hardDays + ' hard day' + (hardDays === 1 ? '' : 's'),
+    'Hard-day savings buffer: ' + npr(st.buffer) + ' · covers ' + coverText(RW),
     h('button',{class:'linkbtn', 'data-fid':'open-money', onclick: () => go('money')}, 'Open Money'));
   const grid = h('div',{class:'days'});
   P.days.forEach(d => {
@@ -986,10 +986,14 @@ function renderExpenses(){
 }
 /* ---------- Money tab: every money prompt and setting in one place ---------- */
 const moneyDraft = {}; // what's typed in the money fields, kept while the screen redraws
+function coverText(RW){
+  const lo = RW.fewestRestDays, hi = RW.mostRestDays;
+  return hi > lo ? lo + ' to ' + hi + ' hard days' : lo + ' hard day' + (lo === 1 ? '' : 's');
+}
 function bufferCard(P){
   const st = state.settings;
   const pct = st.billsGoal ? Math.min(100, Math.round(st.buffer / st.billsGoal * 100)) : 0;
-  const hardDays = st.dailyEarn ? Math.floor(st.buffer / st.dailyEarn) : 0;
+  const RW = Runway.runway(st), ranged = RW.mostRestDays > RW.fewestRestDays;
   const status = !P ? null
     : P.gap === 0 ? h('span',{class:'ok'}, '✓ Enough to cover this week’s expected hard days')
     : P.capped ? h('span',{class:'warn'}, 'This week can’t fully cover the gap. Keep commitments light.')
@@ -1009,7 +1013,8 @@ function bufferCard(P){
       h('h2',{id:'bufTitle', class:'cardtitle'}, 'Hard-day savings buffer'),
       h('p',{class:'amt'}, npr(st.buffer), h('span',{class:'of'}, ' of ' + npr(st.billsGoal) + ' rent & bills goal (' + pct + '%)')),
       h('div',{class:'progress', role:'progressbar', 'aria-valuemin':'0', 'aria-valuemax':'100', 'aria-valuenow':String(pct), 'aria-label':'Buffer progress'}, h('i',{style:'width:' + pct + '%'})),
-      h('div',{style:'font-size:.9rem;margin-bottom:6px'}, 'Covers ' + hardDays + ' hard day' + (hardDays === 1 ? '' : 's') + ' at ' + npr(st.dailyEarn) + '/day'),
+      h('div',{style:'font-size:.9rem;margin-bottom:6px'}, 'Covers ' + coverText(RW) + ' at ' + (ranged ? npr(RW.restDayCostLow) + ' to ' + npr(RW.restDayCost) : npr(st.dailyEarn)) + '/day'),
+      RW.monthlyMustPay > st.billsGoal ? h('div',{style:'font-size:.9rem;margin-bottom:6px'}, 'Covers about ' + RW.essentialDays + ' day' + (RW.essentialDays === 1 ? '' : 's') + ' of essentials (bills, medication, therapy, transport)') : null,
       status),
     adjust);
 }
@@ -1026,6 +1031,10 @@ function moneyDetails(){
     field('mEarn', 'earn', 'What you earn on a full work day (NPR)', 'A hard day costs about this much, so it helps size your buffer.', '100', st.dailyEarn),
     field('mGoal', 'goal', 'Monthly rent & bills (NPR)', 'Your buffer goal and fallback for the daily allowance.', '500', st.billsGoal),
     field('mBudget', 'budget', 'Daily spending allowance (NPR)', 'Leave empty or enter 0 to use monthly bills ÷ 30.', '10', st.dailyBudget || ''),
+    field('mEarnLow', 'earnLow', 'What you earn on a bad week, per day (NPR)', 'Optional. Must be lower than your full-day earnings. It shows a range of hard days your buffer covers.', '100', st.dailyEarnLow || ''),
+    field('mMed', 'med', 'Monthly medication (NPR)', 'Optional. Counted with your bills, not with the cost of a rest day.', '100', st.medication || ''),
+    field('mTher', 'ther', 'Monthly therapy or treatment (NPR)', 'Optional. Counted with your bills.', '100', st.therapy || ''),
+    field('mTrans', 'trans', 'Monthly transport for care (NPR)', 'Optional. Counted with your bills.', '100', st.transport || ''),
     h('p',{class:'moneynote'}, API.on && API.user
       ? '🔒 Only you can see these amounts. They’re encrypted with your password before they leave this device.'
       : 'Saved only on this device.'),
@@ -1043,8 +1052,12 @@ async function saveMoneySettings(){
   st.dailyEarn = amount('earn', st.dailyEarn);
   st.billsGoal = amount('goal', st.billsGoal);
   st.dailyBudget = amount('budget', st.dailyBudget);
+  st.dailyEarnLow = amount('earnLow', st.dailyEarnLow);
+  st.medication = amount('med', st.medication);
+  st.therapy = amount('ther', st.therapy);
+  st.transport = amount('trans', st.transport);
   if (!await saveUndoableSettings(before, 'money settings')) return;
-  delete moneyDraft.earn; delete moneyDraft.goal; delete moneyDraft.budget;
+  delete moneyDraft.earn; delete moneyDraft.goal; delete moneyDraft.budget; delete moneyDraft.earnLow; delete moneyDraft.med; delete moneyDraft.ther; delete moneyDraft.trans;
   toast('Money settings saved'); await refresh();
 }
 function renderMoney(){
