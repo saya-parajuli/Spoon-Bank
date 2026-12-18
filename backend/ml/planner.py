@@ -1,8 +1,8 @@
-"""Plan the week from the forecast.
+"""Suggest a week based on the pattern estimates.
 
-For every possible week (3 choices x 7 days = 2,187 plans) the planner adds up the expected value
-of each day, using the forecast's chance of a low, medium or high day and the UTILITY table in
-config.py, then keeps the best plan that respects the pacing rule.
+For every possible week (3 choices x 7 days = 2,187 plans) the planner scores each day using rough
+pattern estimates and the UTILITY table in config.py, then selects one option that respects the
+pacing rule. The result is a suggestion, not a decision.
 
 Money (how much to save, whether the buffer covers a rest day) is worked out in the user's
 browser, because only the browser can read their encrypted money details.
@@ -13,7 +13,7 @@ import itertools
 from . import config as C
 
 TYPES = ("work", "light", "rest")
-LABEL = {"work": "Work", "light": "Light work", "rest": "Planned rest"}
+LABEL = {"work": "Work", "light": "Light", "rest": "Rest"}
 
 
 def r100(x):
@@ -65,7 +65,7 @@ def best_week(days, fixed=None, start_run=0):
 
 
 def plan(days, overrides=None, start_run=0):
-    """days: 7 forecast days (from forecaster.forecast). Returns the frontend's plan shape."""
+    """days: 7 estimated days (from forecaster.forecast). Returns the frontend's plan shape."""
     if not days:
         return None
     overrides = overrides or {}
@@ -79,13 +79,13 @@ def plan(days, overrides=None, start_run=0):
         greedy = max(TYPES, key=lambda t: values[i][t])
         why = []
         if kind == "work":
-            why.append(f"{round(d['pHigh'] * 100)}% chance of a strong day, so it’s worth putting paid work here.")
+            why.append(f"The app’s rough pattern estimate for a higher-energy day is about {round(d['pHigh'] * 100)}%. Paid work is one option.")
         elif kind == "light":
-            why.append("A mixed outlook: keep commitments small and easy to move.")
+            why.append("The pattern is mixed; you could keep commitments small and movable.")
         else:
-            why.append(f"{round(d['pLow'] * 100)}% chance of a low day, so rest is planned and doesn’t cost a client.")
+            why.append(f"The app’s rough pattern estimate for a lower-energy day is about {round(d['pLow'] * 100)}%. Rest or lighter commitments are options.")
         if i not in fixed and kind != greedy and greedy == "work":
-            why.append(f"Paced: more than {C.MAX_WORK_DAYS_IN_A_ROW} work days in a row raises the risk of a crash.")
+            why.append("After several higher-energy days, a lighter option might leave room to adjust.")
         overridden = i in fixed and fixed[i] != sugg
         if overridden:
             why.append(f"You changed this from “{LABEL[sugg]}”.")
@@ -94,4 +94,4 @@ def plan(days, overrides=None, start_run=0):
 
     counts = {t: sum(1 for x in out if x["type"] == t) for t in TYPES}
     return {"days": out, "counts": counts,
-            "method": f"Best of {3 ** len(days):,} possible weeks, using the forecast’s chances"}
+            "method": f"Compared {3 ** len(days):,} possible week combinations"}

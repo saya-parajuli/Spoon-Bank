@@ -55,6 +55,8 @@ def settings_json(p, today=None):
             p.save(update_fields=["overrides"])
     data = {"name": p.name, "email": p.user.email, "moneyBox": p.money_box, "moneySalt": p.money_salt,
             "overrides": p.overrides or {}, "sample": p.is_sample,
+            "showGentleSuggestions": p.show_gentle_suggestions,
+            "gentleSuggestionsDismissed": p.gentle_suggestions_dismissed.isoformat() if p.gentle_suggestions_dismissed else None,
             "feedbackGiven": Feedback.objects.filter(user=p.user).count(),
             "updatedAt": int(p.updated_at.timestamp() * 1000) if p.updated_at else 0}
     # Old readable values go back to their owner only, so the browser can encrypt them.
@@ -87,6 +89,19 @@ def settings_view(request):
 
         if "name" in d:
             p.name = str(d["name"]).strip()[:40]
+        if "showGentleSuggestions" in d:
+            if isinstance(d["showGentleSuggestions"], bool):
+                p.show_gentle_suggestions = d["showGentleSuggestions"]
+            else:
+                errors["showGentleSuggestions"] = "Must be true or false."
+        if "gentleSuggestionsDismissed" in d:
+            raw_dismissed = d["gentleSuggestionsDismissed"]
+            if raw_dismissed in (None, ""):
+                p.gentle_suggestions_dismissed = None
+            elif isinstance(raw_dismissed, str) and _parse_day(raw_dismissed):
+                p.gentle_suggestions_dismissed = _parse_day(raw_dismissed)
+            else:
+                errors["gentleSuggestionsDismissed"] = "Must be a valid date."
         if "email" in d and str(d["email"] or "").strip().lower() != (request.user.email or "").lower():
             email, err = clean_email(d["email"], exclude_user=request.user)
             if err:
@@ -117,6 +132,7 @@ def checkins(request):
             qs.delete()
             p = get_profile(request.user)
             p.overrides, p.is_sample, p.money_box = {}, False, ""
+            p.show_gentle_suggestions, p.gentle_suggestions_dismissed = False, None
             wipe_plaintext_money(p, save=False)
             p.save()
         return Response({"checkins": [], "settings": settings_json(p)})
