@@ -1413,6 +1413,8 @@ function openSettings(){
   $('#sName').value = st.name;
   $('#confirmClear').hidden = true;
   $('#emailField').hidden = !(API.on && API.user); $('#sEmail').value = st.email || '';
+  $('#acctBox').hidden = !(API.on && API.user && !DEMO);
+  $('#confirmDelete').hidden = true; $('#delPass').value = ''; $('#delError').textContent = '';
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open','');
 }
 function closeSettings(){ if (dlg.open) dlg.close ? dlg.close() : dlg.removeAttribute('open'); }
@@ -1476,6 +1478,18 @@ $('#loadSample').addEventListener('click', () => DEMO ? exitDemo() : enterDemo()
 $('#askClear').addEventListener('click', () => { $('#confirmClear').hidden = false; $('#doClear').focus(); });
 $('#keepData').addEventListener('click', () => { $('#confirmClear').hidden = true; });
 $('#doClear').addEventListener('click', clearAll);
+$('#askDelete').addEventListener('click', () => { $('#confirmDelete').hidden = false; $('#delPass').focus(); });
+$('#keepAccount').addEventListener('click', () => { $('#confirmDelete').hidden = true; $('#delPass').value = ''; $('#delError').textContent = ''; });
+$('#doDelete').addEventListener('click', async () => {
+  const btn = $('#doDelete'), pass = $('#delPass').value;
+  if (!pass){ $('#delError').textContent = 'Type your password first.'; $('#delPass').focus(); return; }
+  btn.disabled = true;
+  try{ await api('/api/auth/delete/', { method:'POST', body:{ password: pass } }); }
+  catch(e){ $('#delError').textContent = e.message; btn.disabled = false; $('#delPass').focus(); return; }
+  btn.disabled = false;
+  await signOut();
+  toast('Your account was deleted.');
+});
 
 /* ---------- boot ---------- */
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));
