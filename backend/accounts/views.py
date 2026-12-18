@@ -208,6 +208,8 @@ def delete_account(request):
     if not request.user.check_password(str(request.data.get("password", ""))):
         return Response({"error": "That password isn't right, so nothing was deleted."}, status=400)
     user = request.user
+    if user.is_superuser:  # don't let the app remove the account that runs the admin site
+        return Response({"error": "Admin accounts can't be deleted from the app. Use the admin site."}, status=400)
     logout(request)
     user.delete()  # check-ins, settings and feedback go with it (on_delete=CASCADE)
     return Response({"ok": True})
