@@ -13,8 +13,8 @@
   --line:#E4DFF2; --line-strong:#C9C1E3; --field:#7E73A6; --danger:#B42318; --focus:#221A3D;
   --radius-lg:20px; --radius:14px; --radius-sm:10px;
   --shadow:0 1px 2px rgba(34,26,61,.06), 0 4px 16px rgba(34,26,61,.05);
-  --font-head:"Bricolage Grotesque", ui-rounded, "Segoe UI", system-ui, sans-serif;
-  --font-body:"SB Digits", "Atkinson Hyperlegible", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-head:"Bricolage Grotesque", "Noto Sans Devanagari", ui-rounded, "Segoe UI", system-ui, sans-serif;
+  --font-body:"SB Digits", "Atkinson Hyperlegible", "Noto Sans Devanagari", "Segoe UI", system-ui, -apple-system, sans-serif;
   color-scheme:light;
   box-sizing:border-box;
   padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
@@ -68,7 +68,6 @@ svg.i{width:22px;height:22px;flex:none}
 .tab[aria-current="page"]{background:var(--surface);color:var(--brand);box-shadow:var(--shadow)}
 .tab:hover{color:var(--ink)}
 .headactions{display:flex;gap:6px;align-items:center}
-.headactions #openMoney{order:3}
 .headactions #openSettings{order:4}
 .headactions #undoChange{order:5}
 .iconbtn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-strong);background:var(--surface);border-radius:999px;padding:8px 14px;font-weight:700;font-size:.92rem;min-height:44px}
@@ -219,13 +218,6 @@ textarea:focus{border-color:var(--brand)}
 dialog{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);color:var(--ink);padding:26px;width:min(480px,92vw);box-shadow:0 20px 60px rgba(20,10,50,.25)}
 dialog::backdrop{background:rgba(20,10,50,.45)}
 dialog h2{margin:0 0 12px}
-#money{max-height:90vh;overflow:auto}
-.money-plan{margin:0 0 18px;padding:16px}
-.money-plan h3{margin:0 0 6px}
-.money-plan p{margin:0}
-.money-buffer{border-top:1px solid var(--line);margin:18px 0;padding-top:14px}
-.money-buffer h3{margin:0 0 4px}
-.money-buffer .amt{margin:0 0 12px}
 .expense-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}
 .expense-summary h2{font-size:.92rem;margin:0 0 4px;color:var(--ink-soft)}
 .expense-summary .amt{margin:0}
@@ -298,3 +290,25 @@ fieldset.q.missing legend{color:var(--danger)}
 main:focus{outline:none}
 h1:focus{outline:none}
 .moneynote{margin:-4px 0 14px;font-size:.88rem;color:var(--ink-soft);background:var(--surface-2);border-radius:var(--radius-sm);padding:8px 12px}
+
+/* Nepali: Devanagari needs a little more line height to stay readable */
+:root:lang(ne) body{line-height:1.7}
+:root:lang(ne) h1{line-height:1.25}
+.langbtn{font-family:"Noto Sans Devanagari", var(--font-body);min-width:44px}
+.langbtn[lang="en"]{font-family:var(--font-body)}
+.langfield .scale span{min-width:96px}
+
+/* Money tab */
+.cardtitle{margin:0 0 6px;font-size:1.05rem;color:var(--ink-soft)}
+.bufline{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:14px 0;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
+.bufadjust{min-width:min(100%,280px)}
+main > .card + .card, main > .card + section, main > section + section{margin-top:16px}
+@media (max-width:720px){ .tab span{text-align:center;line-height:1.2} }
+/* Five tabs plus header buttons: keep the header on one row on laptops */
+@media (min-width:721px){
+  .tab{padding:8px 12px}
+  .headactions{gap:4px}
+  .headactions .iconbtn{padding:8px 11px}
+}
+@media (min-width:721px) and (max-width:1439px){ .sync{display:none} }
+@media (min-width:721px) and (max-width:1100px){ .headactions .iconbtn .lbl-text, .brand small{display:none} }

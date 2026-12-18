@@ -111,6 +111,18 @@ All endpoints except sign-in need a signed-in session. Each user only ever sees 
 
 With `DJANGO_DEBUG=true` you can open these in the browser to explore them.
 
+## The Money tab
+
+Money is the fourth tab, after Week plan, and holds every money prompt and setting: the question about yesterday's spending (when it's due), today's spending plan, the hard-day savings buffer (add or take any amount, with undo), and the money details (pay per work day, monthly rent and bills, daily spending allowance). The Week plan shows a one-line buffer summary that links here, and Check-in shows a reminder when yesterday's spending hasn't been logged. In Maya's demo, Money can be viewed but not changed. All amounts stay encrypted in the browser.
+
+## Languages: English and Nepali
+
+The **नेपाली / English** button in the header (also in **Settings → Language**) switches the whole app, including the sign-in screens, the guide, toasts and messages from the server. The choice is remembered on the device. In Nepali, voice check-in listens in Nepali (`ne-NP`; best in Chrome on Android), screen readers are told the page is Nepali, and the Noto Sans Devanagari font is used.
+
+How it works: the app's code writes English, and `frontend/js/i18n.js` swaps each piece of English for its Nepali version as it appears on the page, and back again. Translations are in `frontend/js/i18n-ne.js`: exact sentences in `NE`, and sentences with numbers, days or names in `NE_PATTERNS`.
+
+**Adding new text:** write it in English as usual, then add its Nepali to `i18n-ne.js`. To find anything missing, switch to Nepali, use the app, and run `I18N.missing()` in the browser console. `frontend/tests/i18n.test.js` checks messages that only appear in rare situations. **The Nepali is a first draft: a native speaker should review it.**
+
 ## Tests
 
 ```powershell

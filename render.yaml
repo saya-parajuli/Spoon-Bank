@@ -27,3 +27,9 @@ services:
         sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
+    rootDir: backend
+    buildFilter:
+      paths:
+        - backend/**
+        - frontend/**
+    buildCommand: bash build.sh 

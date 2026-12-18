@@ -489,12 +489,24 @@ async function logSpent(day, amount){ // amount: a number, or null for "skip"
   if (!await saveUndoableSettings(before, 'yesterday’s spending')) return;
   await refresh();
 }
-function spendPrompt(){
+// The day whose spending we still need to ask about (yesterday), or null.
+function spendDue(){
   if (DEMO || (API.on && !API.user)) return null;
   const st = state.settings, t = todayKey(), y = addDays(t, -1);
   if (!(dailyAllowance(st) > 0) || y in st.spent || (st.items[y] && st.items[y].length)) return null;
   const first = Object.keys(state.checkins).sort()[0];
   if (!first || first > y) return null; // brand-new users aren't asked about days before they started
+  return y;
+}
+function moneyNudge(){
+  if (!spendDue()) return null;
+  return h('div',{class:'banner'},
+    h('span',{class:'grow'}, 'You haven’t logged yesterday’s spending yet.'),
+    h('button',{class:'btn small', 'data-fid':'nudge-money', onclick: () => go('money')}, 'Open Money'));
+}
+function spendPrompt(){
+  const y = spendDue();
+  if (!y) return null;
   const input = h('input',{id:'spendIn', type:'number', min:'0', step:'10', inputmode:'numeric', 'aria-label':'Amount spent in NPR', value: spendPrompt._val || '',
     oninput: e => { spendPrompt._val = e.target.value; }});
   return h('div',{class:'card'},
@@ -795,7 +807,10 @@ function renderCheckin(){
   ta.addEventListener('input', () => { renderCheckin._text = ta.value; });
   ta.removeAttribute('aria-label');
   const voiceBtn = dict ? h('button',{class:'btn' + (listening ? ' listening' : ''), id:'voiceBtn', 'data-fid':'voice', 'aria-pressed':String(listening), onclick:toggleVoice}, listening ? '■ Stop listening' : '🎙 Voice check-in') : null;
-  const chips = ['High energy, no pain, sharp focus','Tired today, lots of pain, brain buffering','Thakai lagyo, mild pain, medium focus'];
+  // Example phrases in the chosen language; each one is understood by the sentence reader.
+  const chips = window.I18N && I18N.lang === 'ne'
+    ? ['जोसिलो छु, दुखाइ छैन', 'धेरै थाकेको छु, दुख्यो, दिमाग चल्दैन', 'थकाइ लाग्यो, दुखाइ छैन']
+    : ['High energy, no pain, sharp focus','Tired today, lots of pain, brain buffering','Thakai lagyo, mild pain, medium focus'];
   const form = h('div',{class:'card'},
     h('div',{id:'levels'}, segRow('energy'), segRow('pain'), segRow('focus')),
     h('hr',{class:'divider'}),
@@ -830,8 +845,7 @@ function renderCheckin(){
   return [
     h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 1 of 3'), h('h1',null, name ? 'How are you today, ' + name + '?' : 'How are you today?'), h('p',{class:'lede'}, 'Tap one option in each row, or say it in words. About ten seconds.'))),
     emailBanner(),
-    spendPrompt(),
-    budgetCard(),
+    moneyNudge(),
     feedbackBanner(),
     sampleBanner(),
     h('div',{class:'grid-checkin'}, form, h('div',null, tcard, recent))
@@ -886,20 +900,11 @@ function renderWeek(){
   const bar = h('div',{class:'weekbar', role:'img', 'aria-label': P.counts.work + ' work days, ' + P.counts.light + ' light days, ' + P.counts.rest + ' rest days'},
     h('span',{class:'wk-work', style:'flex:' + P.counts.work}), h('span',{class:'wk-light', style:'flex:' + P.counts.light}), h('span',{class:'wk-rest', style:'flex:' + P.counts.rest}));
   const legend = h('div',{class:'legend'}, h('span',null, h('i',{class:'wk-work'}), 'Work (' + P.counts.work + 'd)'), h('span',null, h('i',{class:'wk-light'}), 'Light work (' + P.counts.light + 'd)'), h('span',null, h('i',{class:'wk-rest'}), 'Planned rest (' + P.counts.rest + 'd)'), h('span',null, 'Saving ' + npr(P.planned) + ' this week'), (derived.info && derived.info.planMethod) ? h('span',null, derived.info.planMethod) : null);
-  const pct = st.billsGoal ? Math.min(100, Math.round(st.buffer / st.billsGoal * 100)) : 0;
   const hardDays = st.dailyEarn ? Math.floor(st.buffer / st.dailyEarn) : 0;
   const t = todayKey();
-  const status = P.gap === 0 ? h('span',{class:'ok'}, '✓ Enough to cover this week’s expected hard days')
-    : P.capped ? h('span',{class:'warn'}, 'This week can’t fully cover the gap. Keep commitments light.')
-    : h('span',{class:'warn'}, 'Short ' + npr(P.gap) + ' for this week’s expected hard days. The plan below closes it.');
-  const buffer = h('div',{class:'card buffer'},
-    h('div',null, h('div',{style:'font-weight:700;color:var(--ink-soft);font-size:.9rem'}, 'Hard-day savings buffer'),
-      h('p',{class:'amt'}, npr(st.buffer), h('span',{class:'of'}, ' of ' + npr(st.billsGoal) + ' rent & bills goal (' + pct + '%)')),
-      h('div',{class:'progress', role:'progressbar', 'aria-valuemin':'0', 'aria-valuemax':'100', 'aria-valuenow':String(pct), 'aria-label':'Buffer progress'}, h('i',{style:'width:' + pct + '%'})),
-      h('div',{style:'font-size:.9rem;margin-bottom:6px'}, 'Covers ' + hardDays + ' hard day' + (hardDays === 1 ? '' : 's') + ' at ' + npr(st.dailyEarn) + '/day'),
-      status),
-    h('div',{class:'bufbtns'},
-        DEMO ? null : h('button',{class:'btn primary small', onclick:openMoney}, 'Manage money')));
+  const buffer = h('p',{class:'bufline'},
+    'Hard-day savings buffer: ' + npr(st.buffer) + ' · covers ' + hardDays + ' hard day' + (hardDays === 1 ? '' : 's'),
+    h('button',{class:'linkbtn', 'data-fid':'open-money', onclick: () => go('money')}, 'Open Money'));
   const grid = h('div',{class:'days'});
   P.days.forEach(d => {
     const dd = parseKey(d.date); const T = TYPE[d.type];
@@ -948,9 +953,9 @@ function expenseForm(day, title){
 function expenseList(day, title){
   const expenses = (state.settings.items || {})[day] || [];
   const rows = expenses.slice().reverse().map(item => h('li',{class:'expense-item'},
-    h('span',{class:'expense-description'}, item.note || 'Expense'),
+    h('span',{class:'expense-description', translate:item.note ? 'no' : null}, item.note || 'Expense'),
     h('span',null,npr(item.amount)),
-    h('button',{class:'btn small', type:'button', onclick:() => deleteExpense(day, item.id), 'aria-label':'Delete ' + (item.note || 'expense') + ', ' + npr(item.amount)}, 'Delete')));
+    h('button',{class:'btn small', type:'button', onclick:() => deleteExpense(day, item.id), 'aria-label':'Delete expense, ' + npr(item.amount)}, 'Delete')));
   return h('section',{class:'card expense-list', 'aria-labelledby':'expense-list-' + day},
     h('h2',{id:'expense-list-' + day},title),
     rows.length ? h('ul',null,rows) : h('p',{class:'empty-expenses'},'No itemised expenses logged yet.'));
@@ -965,7 +970,7 @@ function renderExpenses(){
     live ? h('p',{class:'expense-split'},'Afternoon ' + npr(live.split.afternoon) + ' · Evening ' + npr(live.split.evening)) : null);
   const yesterdayTotal = Spending.total(state.settings.spent, state.settings.items, yesterday);
   const yesterdayHeading = h('h2',{class:'expense-yesterday-title'}, 'Yesterday',
-    state.settings.spent[yesterday] != null || (state.settings.items || {})[yesterday]
+    state.settings.spent[yesterday] != null || ((state.settings.items || {})[yesterday] || []).length > 0
       ? h('span',{class:'of'}, ' · ' + npr(yesterdayTotal) + ' spent') : null);
   return [
     h('div',{class:'headrow'},h('div',null,h('h1',null,'Expenses'),h('p',{class:'lede'},'Log spending as it happens. Entries are saved privately on this device or inside your encrypted account data.'))),
@@ -974,6 +979,77 @@ function renderExpenses(){
     expenseList(today,'Today'),
     h('section',{class:'expense-yesterday'},yesterdayHeading,expenseForm(yesterday,'Add an expense to yesterday'),expenseList(yesterday,'Yesterday’s expenses'))
   ];
+}
+/* ---------- Money tab: every money prompt and setting in one place ---------- */
+const moneyDraft = {}; // what's typed in the money fields, kept while the screen redraws
+function bufferCard(P){
+  const st = state.settings;
+  const pct = st.billsGoal ? Math.min(100, Math.round(st.buffer / st.billsGoal * 100)) : 0;
+  const hardDays = st.dailyEarn ? Math.floor(st.buffer / st.dailyEarn) : 0;
+  const status = !P ? null
+    : P.gap === 0 ? h('span',{class:'ok'}, '✓ Enough to cover this week’s expected hard days')
+    : P.capped ? h('span',{class:'warn'}, 'This week can’t fully cover the gap. Keep commitments light.')
+    : h('span',{class:'warn'}, 'Short ' + npr(P.gap) + ' for this week’s expected hard days. The plan below closes it.');
+  const adjust = DEMO ? null : h('div',{class:'bufadjust'},
+    h('div',{class:'field'}, h('label',{for:'mAdjust'}, 'Amount to add or take (NPR)'),
+      h('input',{id:'mAdjust', type:'number', min:'0', step:'10', inputmode:'numeric', 'data-fid':'m-adjust', value: moneyDraft.adjust || '',
+        oninput: e => { moneyDraft.adjust = e.target.value; }})),
+    h('div',{class:'row'},
+      h('button',{class:'btn primary', type:'button', 'data-fid':'m-add', onclick: () => adjustBuffer(1)}, 'Add amount'),
+      h('button',{class:'btn', type:'button', 'data-fid':'m-take', onclick: () => adjustBuffer(-1)}, 'Take amount'),
+      undoStack.length ? h('button',{class:'btn', type:'button', 'data-fid':'m-undo', disabled: undoBusy || null, onclick: undoLastChange,
+        'aria-label': 'Undo last change: ' + undoStack[undoStack.length - 1].label}, 'Undo last change') : null),
+    h('p',{class:'parsenote', id:'moneyError', role:'alert', style:'color:var(--danger)'}, ''));
+  return h('section',{class:'card buffer', 'aria-labelledby':'bufTitle'},
+    h('div',null,
+      h('h2',{id:'bufTitle', class:'cardtitle'}, 'Hard-day savings buffer'),
+      h('p',{class:'amt'}, npr(st.buffer), h('span',{class:'of'}, ' of ' + npr(st.billsGoal) + ' rent & bills goal (' + pct + '%)')),
+      h('div',{class:'progress', role:'progressbar', 'aria-valuemin':'0', 'aria-valuemax':'100', 'aria-valuenow':String(pct), 'aria-label':'Buffer progress'}, h('i',{style:'width:' + pct + '%'})),
+      h('div',{style:'font-size:.9rem;margin-bottom:6px'}, 'Covers ' + hardDays + ' hard day' + (hardDays === 1 ? '' : 's') + ' at ' + npr(st.dailyEarn) + '/day'),
+      status),
+    adjust);
+}
+function moneyDetails(){
+  if (DEMO) return null;
+  const st = state.settings;
+  const field = (id, key, label, hint, step, value) => h('div',{class:'field'},
+    h('label',{for:id}, label),
+    h('input',{id, type:'number', min:'0', step, inputmode:'numeric', 'data-fid':'f-' + id,
+      value: key in moneyDraft ? moneyDraft[key] : value, oninput: e => { moneyDraft[key] = e.target.value; }}),
+    h('small',null, hint));
+  return h('section',{class:'card', 'aria-labelledby':'detailsTitle'},
+    h('h2',{id:'detailsTitle', class:'cardtitle'}, 'Your money details'),
+    field('mEarn', 'earn', 'What you earn on a full work day (NPR)', 'A hard day costs about this much, so it helps size your buffer.', '100', st.dailyEarn),
+    field('mGoal', 'goal', 'Monthly rent & bills (NPR)', 'Your buffer goal and fallback for the daily allowance.', '500', st.billsGoal),
+    field('mBudget', 'budget', 'Daily spending allowance (NPR)', 'Leave empty or enter 0 to use monthly bills ÷ 30.', '10', st.dailyBudget || ''),
+    h('p',{class:'moneynote'}, API.on && API.user
+      ? '🔒 Only you can see these amounts. They’re encrypted with your password before they leave this device.'
+      : 'Saved only on this device.'),
+    h('button',{class:'btn primary', type:'button', 'data-fid':'m-save', onclick: saveMoneySettings}, 'Save money settings'));
+}
+async function saveMoneySettings(){
+  const before = stateSnapshot(), st = state.settings;
+  const amount = (key, fallback) => {
+    if (!(key in moneyDraft)) return fallback;
+    const raw = moneyDraft[key];
+    if (raw === '') return 0;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? value : fallback;
+  };
+  st.dailyEarn = amount('earn', st.dailyEarn);
+  st.billsGoal = amount('goal', st.billsGoal);
+  st.dailyBudget = amount('budget', st.dailyBudget);
+  if (!await saveUndoableSettings(before, 'money settings')) return;
+  delete moneyDraft.earn; delete moneyDraft.goal; delete moneyDraft.budget;
+  toast('Money settings saved'); await refresh();
+}
+function renderMoney(){
+  const head = h('div',{class:'headrow'}, h('div',null,
+    h('h1',null,'Money'),
+    h('p',{class:'lede'}, 'Your daily spending plan and savings buffer, together in one place.')));
+  return [head, sampleBanner(),
+    DEMO ? h('p',{class:'banner'}, 'In Maya’s demo you can look around Money, but amounts can’t be changed.') : null,
+    spendPrompt(), budgetCard(), bufferCard(derived.plan), moneyDetails()];
 }
 
 function render(){
@@ -986,30 +1062,24 @@ function render(){
     b.hidden = DEMO && b.dataset.view === 'expenses';
   });
   $('#openSettings').hidden = gate || locked;
-  $('#openMoney').hidden = gate || locked || DEMO;
   const undoButton = $('#undoChange');
   undoButton.hidden = gate || locked || DEMO || !undoStack.length;
   undoButton.disabled = undoBusy;
   undoButton.setAttribute('aria-label', undoStack.length ? 'Undo last change: ' + undoStack[undoStack.length - 1].label : 'Undo last change');
-  const moneyUndo = $('#undoMoney');
-  moneyUndo.hidden = !undoStack.length || DEMO;
-  moneyUndo.disabled = undoBusy;
-  moneyUndo.setAttribute('aria-label', undoStack.length ? 'Undo last change: ' + undoStack[undoStack.length - 1].label : 'Undo last change');
   updateWho();
   if (locked){ $('#sync').textContent = 'Locked'; document.title = 'Unlock – Spoon Bank'; $('#main').replaceChildren(...renderUnlock()); const u = $('#uPass'); if (u) u.focus(); return; }
   if (gate){ $('#sync').textContent = 'Not signed in'; document.title = 'Sign in – Spoon Bank'; $('#main').replaceChildren(...renderAuth()); return; }
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
   const main = $('#main');
-  const kids = view === 'forecast' ? renderForecast() : view === 'week' ? renderWeek() : view === 'expenses' ? renderExpenses() : renderCheckin();
-  document.title = ({checkin:'Check-in', forecast:'Energy forecast', week:'Week plan', expenses:'Expenses'})[view] + (DEMO ? ' (demo)' : '') + ' – Spoon Bank';
+  const kids = view === 'forecast' ? renderForecast() : view === 'week' ? renderWeek() : view === 'money' ? renderMoney() : view === 'expenses' ? renderExpenses() : renderCheckin();
+  document.title = ({checkin:'Check-in', forecast:'Energy forecast', week:'Week plan', money:'Money', expenses:'Expenses'})[view] + (DEMO ? ' (demo)' : '') + ' – Spoon Bank';
   main.replaceChildren(...kids.filter(Boolean));
-  updateMoneySummary();
   if (fid){ const el = document.querySelector('[data-fid="' + fid + '"]'); if (el) el.focus(); }
 }
 // after switching tabs, move focus to the new page's heading so screen readers announce it
 function focusHeading(){ const t = document.querySelector('main h1'); if (t){ t.setAttribute('tabindex','-1'); t.focus({preventScroll:true}); } }
 function go(v){
-  if (!['checkin','forecast','week','expenses'].includes(v) || (DEMO && v === 'expenses')) return;
+  if (!['checkin','forecast','week','money','expenses'].includes(v) || (DEMO && v === 'expenses')) return;
   view = v;
   if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
   render(); window.scrollTo(0,0); focusHeading();
@@ -1084,11 +1154,8 @@ async function adjustBuffer(direction){
   const actual = direction > 0 ? amount : Math.min(amount, state.settings.buffer);
   if (!actual){ error.textContent = 'There is no money in the buffer to take.'; return; }
   const msg = (direction > 0 ? 'Added ' : 'Took ') + npr(actual) + (direction > 0 ? ' to' : ' from') + ' your buffer';
-  if (await changeBuffer(direction * actual, msg)){
-    input.value = '';
-    error.textContent = '';
-    updateMoneySummary();
-  }
+  moneyDraft.adjust = '';
+  if (!await changeBuffer(direction * actual, msg)) moneyDraft.adjust = input.value;
 }
 async function setOverride(date, type){
   const before = stateSnapshot();
@@ -1379,7 +1446,7 @@ async function enterDemo(quiet){
 async function exitDemo(quiet){
   if (!DEMO) return;
   const r = DEMO.real; DEMO = null;
-  state = r.state; derived = r.derived; view = ['checkin','forecast','week','expenses'].includes(r.view) ? r.view : 'checkin';
+  state = r.state; derived = r.derived; view = ['checkin','forecast','week','money','expenses'].includes(r.view) ? r.view : 'checkin';
   renderCheckin._note = ''; renderCheckin._text = '';
   syncDraftFromToday(); history.replaceState(null, '', '#' + view);
   await refresh(); window.scrollTo(0,0);
@@ -1416,9 +1483,9 @@ const TOUR = [
   { view:'forecast', target:'.fgrid', title:'2. Your energy forecast', text:'Like a weather report for the next three days, learned from your own check-ins. It also says how sure it is.' },
   { view:'forecast', target:'.chartcard', title:'Your past and what’s ahead', text:'Solid bars are past check-ins. Pale bars are the forecast, and the lines show its likely range.' },
   { view:'week', target:'.days', title:'3. Your week plan', text:'Work on strong days and planned rest before a crash. Tap “Why?” to see the reason, or change any day.' },
-  { view:'week', target:'.buffer', title:'Your hard-day savings', text:'How much to put aside on good days, so a rest day never costs you rent.' },
-  { view:'week', target:'.tabs', title:'Move between the three steps', text:'Check-in, Forecast and Week plan are always here.' },
-  { view:'week', target:'.headactions', title:'Help is always one tap away', text:'Guide replays this tour. Settings holds your account options.' },
+  { view:'money', target:'.buffer', title:'Your hard-day savings', text:'How much to put aside on good days, so a rest day never costs you rent.' },
+  { view:'money', target:'.tabs', title:'Move between the sections', text:'Check-in, Forecast, Week plan and Money are always here.' },
+  { view:'money', target:'.headactions', title:'Help is always one tap away', text:'Guide replays this tour. Settings holds your account options.' },
   { center:true, final:true, title:'What Spoon Bank gives you' }
 ];
 let tourState = null;
@@ -1567,8 +1634,9 @@ fbForm.addEventListener('submit', async (e) => {
 });
 
 /* ---------- settings dialog ---------- */
-const dlg = $('#settings'), moneyDlg = $('#money');
+const dlg = $('#settings');
 function openSettings(){
+  document.querySelectorAll('input[name="lang"]').forEach(r => { r.checked = r.value === (window.I18N ? I18N.lang : 'en'); });
   $('#loadSample').textContent = DEMO ? 'Exit Maya’s demo' : 'Preview Maya’s demo';
   const st = state.settings;
   $('#sName').value = st.name;
@@ -1579,32 +1647,6 @@ function openSettings(){
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open','');
 }
 function closeSettings(){ if (dlg.open) dlg.close ? dlg.close() : dlg.removeAttribute('open'); }
-function updateMoneySummary(){
-  const live = liveBudget(state.settings, todayKey());
-  $('#moneyPlan').replaceChildren(
-    h('h3',null,'Today’s spending plan'),
-    live
-      ? h('div',null,
-          h('p',{class:'amt'}, remainingLabel(live.remaining), h('span',{class:'of'}, ' remaining from ' + npr(live.plan.budget) + ' today')),
-          h('p',null,'Afternoon ' + npr(live.split.afternoon) + ' · Evening ' + npr(live.split.evening)))
-      : h('p',null,'Set a daily allowance or monthly rent & bills to see today’s plan.'));
-  $('#mBuffer').textContent = npr(state.settings.buffer);
-}
-function openMoney(){
-  if (DEMO) return;
-  const st = state.settings;
-  $('#moneyNote').textContent = API.on && API.user
-    ? '🔒 Only you can see these amounts. They’re encrypted with your password before they leave this device.'
-    : 'Saved only on this device.';
-  $('#mEarn').value = st.dailyEarn;
-  $('#mGoal').value = st.billsGoal;
-  $('#mBudget').value = st.dailyBudget || '';
-  $('#mAdjust').value = '';
-  $('#moneyError').textContent = '';
-  updateMoneySummary();
-  if (moneyDlg.showModal) moneyDlg.showModal(); else moneyDlg.setAttribute('open','');
-}
-function closeMoney(){ if (moneyDlg.open) moneyDlg.close ? moneyDlg.close() : moneyDlg.removeAttribute('open'); }
 $('#openSettings').addEventListener('click', openSettings);
 $('#closeSettings').addEventListener('click', closeSettings);
 $('#saveSettings').addEventListener('click', async () => {
@@ -1615,26 +1657,8 @@ $('#saveSettings').addEventListener('click', async () => {
   if (!await saveUndoableSettings(before, 'settings')) return;
   closeSettings(); toast('Settings saved'); await refresh();
 });
-$('#openMoney').addEventListener('click', openMoney);
-$('#closeMoney').addEventListener('click', closeMoney);
-$('#saveMoney').addEventListener('click', async () => {
-  const before = stateSnapshot(), st = state.settings;
-  const amount = (id, fallback) => {
-    const raw = $(id).value;
-    if (raw === '') return 0;
-    const value = Number(raw);
-    return Number.isFinite(value) && value >= 0 ? value : fallback;
-  };
-  st.dailyEarn = amount('#mEarn', st.dailyEarn);
-  st.billsGoal = amount('#mGoal', st.billsGoal);
-  st.dailyBudget = amount('#mBudget', st.dailyBudget);
-  if (!await saveUndoableSettings(before, 'money settings')) return;
-  closeMoney(); toast('Money settings saved'); await refresh();
-});
-$('#addMoney').addEventListener('click', () => adjustBuffer(1));
-$('#takeMoney').addEventListener('click', () => adjustBuffer(-1));
+
 $('#undoChange').addEventListener('click', undoLastChange);
-$('#undoMoney').addEventListener('click', undoLastChange);
 $('#loadSample').addEventListener('click', () => DEMO ? exitDemo() : enterDemo());
 $('#askClear').addEventListener('click', () => { $('#confirmClear').hidden = false; $('#doClear').focus(); });
 $('#keepData').addEventListener('click', () => { $('#confirmClear').hidden = true; });
@@ -1654,9 +1678,9 @@ $('#doDelete').addEventListener('click', async () => {
 
 /* ---------- boot ---------- */
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));
-window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (['checkin','forecast','week','expenses'].includes(v) && !(DEMO && v === 'expenses') && v !== view){ view = v; render(); } });
+window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (['checkin','forecast','week','money','expenses'].includes(v) && !(DEMO && v === 'expenses') && v !== view){ view = v; render(); } });
 loadLocal(); pruneOverrides(); if (rollExpenseData(todayKey())) saveLocal(); syncDraftFromToday();
-{ const v = location.hash.slice(1); if (['checkin','forecast','week','expenses'].includes(v)) view = v; }
+{ const v = location.hash.slice(1); if (['checkin','forecast','week','money','expenses'].includes(v)) view = v; }
 function checkDayRollover(){
   const day = todayKey();
   if (day === observedDay) return;
@@ -1703,4 +1727,19 @@ $('#signOut').addEventListener('click', signOut);
     useBrowserVoice();
   }
 })();
+/* ---------- language: English or Nepali (see js/i18n.js) ---------- */
+function syncLangControls(){
+  const ne = window.I18N && I18N.lang === 'ne', btn = $('#langBtn');
+  // the button shows the language you can switch to, written in that language
+  btn.textContent = ne ? 'English' : 'नेपाली';
+  btn.setAttribute('lang', ne ? 'en' : 'ne');
+  btn.setAttribute('aria-label', ne ? 'English (अंग्रेजीमा हेर्नुहोस्)' : 'नेपाली (Switch to Nepali)');
+  document.querySelectorAll('input[name="lang"]').forEach(r => { r.checked = r.value === (ne ? 'ne' : 'en'); });
+}
+if (window.I18N){
+  $('#langBtn').addEventListener('click', () => I18N.set(I18N.lang === 'ne' ? 'en' : 'ne'));
+  document.querySelectorAll('input[name="lang"]').forEach(r => r.addEventListener('change', () => { if (r.checked) I18N.set(r.value); }));
+  document.addEventListener('spoonbank:lang', () => { syncLangControls(); render(); });
+  syncLangControls();
+} else { $('#langBtn').hidden = true; }
 })();
