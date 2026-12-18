@@ -199,7 +199,7 @@ textarea:focus{border-color:var(--brand)}
 .day details summary{cursor:pointer;font-weight:700;min-height:32px;display:flex;align-items:center}
 .day details ul{margin:4px 0 0;padding-left:16px}
 .day .acts{display:flex;gap:4px 14px;flex-wrap:wrap;margin-top:auto;padding-top:4px}
-.est{font-size:.8rem;opacity:.8}
+.est{font-size:.8rem}
 
 .empty{text-align:center;padding:44px 20px}
 .empty p{color:var(--ink-soft);max-width:48ch;margin:8px auto 18px}
