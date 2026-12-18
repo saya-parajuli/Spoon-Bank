@@ -784,11 +784,11 @@ function renderWeek(){
       h('b',null, T.title), money,
       h('span',null, T.note),
       d.actual ? null : h('span',{class:'est'}, d.k >= 3 ? 'Rough estimate' : 'Forecast: ' + d.spoons + '/10'),
-      h('details',null, h('summary',null,'Why?'), h('ul',null, d.why.map(r => h('li',null,r)))),
+      h('details',null, h('summary',null,'Why?', h('span',{class:'sr'},' for ' + WD_LONG[dd.getDay()])), h('ul',null, d.why.map(r => h('li',null,r)))),
       h('div',{class:'acts'},
         d.option ? h('button',{class:'btn small', 'data-fid':'money-' + d.date, onclick:()=>setOverride(d.date, d.option.type), 'aria-label':'Switch to light work, ' + WD_LONG[dd.getDay()]}, 'Switch to light work') : null,
-        h('button',{class:'linkbtn', 'data-fid':'chg-' + d.date, onclick:()=>setOverride(d.date, next), 'aria-label':'Change ' + WD_LONG[dd.getDay()] + ' to ' + TYPE[next].pill}, 'Change to ' + TYPE[next].pill.toLowerCase()),
-        d.overridden ? h('button',{class:'linkbtn', 'data-fid':'back-' + d.date, onclick:()=>setOverride(d.date, null)}, 'Back to suggestion') : null)));
+        h('button',{class:'linkbtn', 'data-fid':'chg-' + d.date, onclick:()=>setOverride(d.date, next), 'aria-label':'Change to ' + TYPE[next].pill.toLowerCase() + ', ' + WD_LONG[dd.getDay()]}, 'Change to ' + TYPE[next].pill.toLowerCase()),
+        d.overridden ? h('button',{class:'linkbtn', 'data-fid':'back-' + d.date, onclick:()=>setOverride(d.date, null), 'aria-label':'Back to suggestion, ' + WD_LONG[dd.getDay()]}, 'Back to suggestion') : null)));
   });
   return [head, sampleBanner(), bar, legend, buffer, h('h2',{class:'sr'}, 'Day by day plan'), grid];
 }
