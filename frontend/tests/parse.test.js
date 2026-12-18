@@ -1,0 +1,26 @@
+const fs = require('fs');
+const assert = require('assert');
+const src = fs.readFileSync(__dirname + '/../js/app.js', 'utf8');
+const a = src.indexOf('const LP = {'), b = src.indexOf('async function aiParse(');
+assert(a > 0 && b > a, 'could not find localParse in app.js');
+const localParse = new Function(src.slice(a, b) + '; return localParse;')();
+const eq = (text, want) => assert.deepStrictEqual(localParse(text), want, text);
+const part = (text, k, v) => assert.strictEqual(localParse(text)[k], v, text);
+
+eq('Thakai lagyo, mild pain, brain fog', { energy: 1, pain: 1, focus: 1 });
+part('I am not tired today', 'energy', 2);
+part('not exhausted at all, feeling great', 'energy', 3);
+part('great pain', 'pain', 3);
+assert.strictEqual(localParse('great pain').energy, undefined, 'great pain must not set energy');
+part("can't get out of bed", 'energy', 1);
+part('no pain, tired', 'pain', 1);
+part('no pain, tired', 'energy', 1);
+part('I am not in pain and not tired', 'pain', 1);
+part('I am not in pain and not tired', 'energy', 2);
+eq('no energy, severe pain, foggy', { energy: 1, pain: 3, focus: 1 });
+part('थकाइ लाग्यो, धेरै दुख्यो', 'energy', 1);
+part('थकाइ लाग्यो, धेरै दुख्यो', 'pain', 3);
+part('थाकेको छैन', 'energy', 2);
+part('दुखाइ छैन', 'pain', 1);
+part('thakeko chaina', 'energy', 2);
+console.log('parse tests passed');

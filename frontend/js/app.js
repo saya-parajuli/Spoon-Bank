@@ -1049,8 +1049,67 @@ async function undoLastChange(){
 }
 
 /* words -> levels */
+// Offline copy of keyword_parse in backend/core/parsing.py. Keep the two in step
+// (frontend/tests/parse.test.js runs the same sentences as backend/core/test_parsing.py).
+const LP = {
+  negators: new Set(['not','no','never','hardly','without','cannot','neither','cant','dont','isnt','wont','aint']),
+  fillers: new Set(['at','all','so','very','really','feeling','feel','feels','felt','that','too','quite','particularly','exactly','especially','even','actually','truly','any','more','longer','am','is','are','i','im',"i'm",'i’m','it','its',"it's",'it’s','be','been','a','bit']),
+  postNeg: new Set(['छैन','छैनन्','लागेन','chaina','chhaina','lagena']),
+  swaps: [['a great deal of','a lot of'],['great deal of','a lot of'],['great pain','severe pain'],['strong pain','severe pain']],
+  words: {
+    energy: {
+      1: ['exhausted','drained','tired','fatigue','wiped','no energy',"can't get out of bed",'can’t get out of bed','cant get out of bed',"can't get up",'can’t get up','cant get up','bedridden','thakai','thakeko','thaki','sakdina','gale','थाक','थका'],
+      3: ['energetic','full of energy','great','fresh','strong','ramro','fit ','फुर्ती','राम्रो','जोसिलो'],
+      2: ['okay','ok ','fine','so-so','so so','thikai','thik','ठीक']
+    },
+    pain: {
+      1: ['no pain','pain free','pain-free','not in pain','dukhdaina','dukheko chaina','dukhena','mild pain','little pain','slight pain','bit of pain','दुख्दैन','दुखाइ छैन','दुखेको छैन'],
+      2: ['some pain','moderate pain','achy','aching','sore'],
+      3: ['lots of pain','lot of pain','severe','bad pain','really hurts','flare','dukhyo','dukheko','migraine','दुख्यो','दुखेको','दुखाइ','पीडा']
+    },
+    focus: {
+      1: ['brain fog','foggy','buffering',"can't focus",'can’t focus','cant focus','scattered','distracted','dimag chaldaina','ध्यान दिन सक्दिन','दिमाग चल्दैन','ध्यान लाग्दैन'],
+      3: ['sharp','focused','clear head','clear-headed','clear headed','locked in']
+    }
+  },
+  flip: { energy: {1:2, 2:1, 3:1}, pain: {1:2, 2:1, 3:2}, focus: {1:2, 2:2, 3:1} },
+  order: { energy: [1,3,2], pain: [1,2,3], focus: [1,3,2] }
+};
+function lpNegated(before, after){
+  if (after.split(/\s+/).filter(Boolean).slice(0, 2).some(t => LP.postNeg.has(t))) return true;
+  const toks = before.split(/\s+/).filter(Boolean).slice(-6);
+  for (let i = toks.length - 1; i >= 0; i--){
+    const t = toks[i];
+    if (LP.fillers.has(t)) continue;
+    return LP.negators.has(t) || t.endsWith("n't") || t.endsWith('n’t');
+  }
+  return false;
+}
+function lpLevels(clauses, words, flip){
+  const found = new Set();
+  for (const s of clauses){
+    for (const key of Object.keys(words)){
+      const level = Number(key);
+      for (const w of words[key]){
+        let start = 0;
+        for (;;){
+          const i = s.indexOf(' ' + w, start);
+          if (i < 0) break;
+          const j = i + 1 + w.length;
+          found.add(lpNegated(s.slice(0, i), s.slice(j)) ? flip[level] : level);
+          start = i + 1;
+        }
+      }
+    }
+  }
+  return found;
+}
 function localParse(text){
-  const s = ' ' + text.toLowerCase().replace(/[^a-z\u0900-\u097f\s/-]/g,' ').replace(/\s+/g,' ') + ' ';
+  let t = text.toLowerCase();
+  LP.swaps.forEach(([a, b]) => { t = t.split(a).join(b); });
+  const clean = c => ' ' + c.replace(/[^a-z\u0900-\u097f\s/'’-]/g,' ').replace(/\s+/g,' ').trim() + ' ';
+  const s = clean(t);
+  const clauses = t.split(/[,.;:!?\n]|\bbut\b|\band\b|\bthough\b/).filter(c => c && c.trim()).map(clean);
   const out = {};
   const direct = (field) => {
     let m = s.match(new RegExp('(high|medium|mid|moderate|low|little|lots of|a lot of)\\s+(?:of\\s+)?' + field));
@@ -1059,22 +1118,13 @@ function localParse(text){
     return m ? m[1] : null;
   };
   const map = w => ({high:3,'lots of':3,'a lot of':3,medium:2,mid:2,moderate:2,low:1,little:1})[w];
-  const has = arr => arr.some(w => s.includes(' ' + w));
-  ['energy','pain','focus'].forEach(f => { const d = direct(f); if (d) out[f] = map(d); });
-  if (out.energy == null){
-    if (has(['exhausted','drained','tired','fatigue','wiped','no energy','thakai','thakeko','thaki','sakdina','gale'])) out.energy = 1;
-    else if (has(['energetic','full of energy','great','fresh','strong','ramro','fit '])) out.energy = 3;
-    else if (has(['okay','ok ','fine','so-so','so so','thikai','thik'])) out.energy = 2;
-  }
-  if (out.pain == null){
-    if (has(['no pain','pain free','pain-free','not in pain','dukhdaina','mild pain','little pain','slight pain','bit of pain'])) out.pain = 1;
-    else if (has(['some pain','moderate pain','achy','aching','sore'])) out.pain = 2;
-    else if (has(['lots of pain','lot of pain','severe','bad pain','really hurts','flare','dukhyo','dukheko','migraine'])) out.pain = 3;
-  }
-  if (out.focus == null){
-    if (has(['brain fog','foggy','buffering','can t focus','cant focus','can’t focus','scattered','distracted','dimag chaldaina'])) out.focus = 1;
-    else if (has(['sharp','focused','clear head','clear-headed','clear headed','locked in'])) out.focus = 3;
-  }
+  const fields = ['energy','pain','focus'];
+  fields.forEach(f => { const d = direct(f); if (d) out[f] = map(d); });
+  fields.forEach(f => {
+    if (out[f] != null) return;
+    const found = lpLevels(clauses, LP.words[f], LP.flip[f]);
+    for (const lvl of LP.order[f]){ if (found.has(lvl)){ out[f] = lvl; break; } }
+  });
   return out;
 }
 async function aiParse(text){
