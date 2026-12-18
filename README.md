@@ -115,6 +115,14 @@ With `DJANGO_DEBUG=true` you can open these in the browser to explore them.
 
 Money is the fourth tab, after Week plan, and holds every money prompt and setting: the question about yesterday's spending (when it's due), today's spending plan, the hard-day savings buffer (add or take any amount, with undo), and the money details (pay per work day, monthly rent and bills, daily spending allowance). The Week plan shows a one-line buffer summary that links here, and Check-in shows a reminder when yesterday's spending hasn't been logged. In Maya's demo, Money can be viewed but not changed. All amounts stay encrypted in the browser.
 
+## Read aloud (text-to-speech)
+
+The **🔊 Read aloud** button in the header reads the current screen aloud in the chosen language, using the device's own voices: headings, instructions, numbers and the choices you've made, without button clutter. Press it again (**Stop reading**) to stop; switching tab or language also stops it. **Settings → Read aloud** has the reading speed and an option to read messages (like "Saved today's check-in") aloud automatically.
+
+- **Who it's for:** people with low vision, reading difficulty or tired eyes who don't use a screen reader. People who use NVDA, JAWS, TalkBack or VoiceOver don't need it, because the app works with their screen reader directly, so it's off until pressed and never talks over them.
+- **Nepali voices:** many devices don't have one. Then a Hindi voice reads the Devanagari text, and Settings says so. Android phones can add a Nepali voice in their text-to-speech settings.
+- Code: `frontend/js/speak.js`. An axe accessibility scan of every screen, in English and Nepali, found no violations.
+
 ## Languages: English and Nepali
 
 The **नेपाली / English** button in the header (also in **Settings → Language**) switches the whole app, including the sign-in screens, the guide, toasts and messages from the server. The choice is remembered on the device. In Nepali, voice check-in listens in Nepali (`ne-NP`; best in Chrome on Android), screen readers are told the page is Nepali, and the Noto Sans Devanagari font is used.
