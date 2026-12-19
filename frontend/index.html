@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Noto+Sans+Devanagari:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/styles.css">
+<script src="js/textsize.js"></script>
 
 </head>
 <body>
@@ -47,6 +48,9 @@
   <h2 id="setTitle">Settings</h2>
   <fieldset class="q langfield"><legend>Language</legend>
     <div class="scale pills" translate="no"><label><input type="radio" name="lang" value="en"><span lang="en">English</span></label><label><input type="radio" name="lang" value="ne"><span lang="ne">नेपाली</span></label></div>
+  </fieldset>
+  <fieldset class="q" id="textSizeField"><legend>Text size</legend>
+    <div class="scale pills" role="radiogroup" aria-label="Text size"><label><input type="radio" name="textSize" value="normal"><span>Normal</span></label><label><input type="radio" name="textSize" value="large"><span>Large</span></label><label><input type="radio" name="textSize" value="larger"><span>Larger</span></label></div>
   </fieldset>
   <fieldset class="q" id="speechField" hidden><legend>Read aloud</legend>
     <p class="fieldhint">The 🔊 button reads the current screen aloud. If you use a screen reader such as NVDA, TalkBack or VoiceOver, you don’t need it: the app works with your screen reader directly.</p>
