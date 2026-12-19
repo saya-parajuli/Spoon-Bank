@@ -23,6 +23,18 @@ def maya_checkins(today, days=28, seed=7):
     return out
 
 
+def maya_daylogs(today, days=28):
+    """Maya's illustrative sleep and medication records; never persisted."""
+    out = {}
+    for i in range(days, -1, -1):
+        d = today - timedelta(days=i)
+        if i == 0 or d.weekday() == 2:
+            out[d] = {"date": d.isoformat(), "sleep_hours": 4.5, "sleep_quality": 1, "meds": "none"}
+        else:
+            out[d] = {"date": d.isoformat(), "sleep_hours": 7.5, "sleep_quality": 2, "meds": "all"}
+    return out
+
+
 def remove_sample_checkins(user):
     """Remove Maya's sample check-ins from an account and undo the sample settings.
 

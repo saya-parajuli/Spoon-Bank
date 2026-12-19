@@ -23,6 +23,17 @@ window.CONFIG = {
   highConfidenceBelow: 1.6,  // likely-range half-width under this = high confidence
   mediumConfidenceBelow: 2.6,// under this = medium, otherwise uncertain
 
+  // General sleep and medication rules for today's estimate; not personal effects.
+  sleepTargetHours: 7.5,
+  sleepSpoonsPerHourShort: 0.35,
+  sleepShortPenaltyCap: 1.5,
+  sleepDebtDays: 3,
+  sleepDebtSpoonsPerHour: 0.15,
+  sleepDebtPenaltyCap: 0.75,
+  medsNoneTodayPenalty: 0.8,
+  medsNoneYesterdayPenalty: 0.3,
+  maxSleepMedsAdjustment: 3.0,
+
   // Planner
   maxWorkDaysInARow: 2,      // pacing: the next strong day becomes light work (0 turns pacing off)
   hardDayChance: { rest: 1, uncertainLight: 0.5, light: 0.2, work: 0 }, // used to size the buffer

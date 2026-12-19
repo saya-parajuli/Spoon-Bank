@@ -88,11 +88,13 @@ All endpoints except sign-in need a signed-in session. Each user only ever sees 
 | POST | `/api/auth/logout/` | Sign out |
 | POST | `/api/auth/password-reset/` | Email a reset link `{identifier}` (username or email). Same answer whether or not the account exists; 5 per hour |
 | POST | `/api/auth/password-reset/confirm/` | Set a new password `{uid, token, password}` and sign in |
-| GET / PUT | `/api/settings/` | Name, email, re-planned days, and `moneyBox`: the encrypted money details |
+| GET / PUT | `/api/settings/` | Name, email, re-planned days, sleep/medication tracking switches, and `moneyBox`: the encrypted money details |
 | POST | `/api/auth/check-password/` | Confirms the signed-in user's password, to unlock money details on a new device |
 | GET / DELETE | `/api/checkins/` | All check-ins / delete everything |
 | PUT / DELETE | `/api/checkins/<YYYY-MM-DD>/` | Save or remove one day `{energy, pain, focus}` (1–3) |
-| GET / POST | `/api/demo/` | Maya's demo, built in memory. Needs no account and never saves anything. POST can add a demo check-in, re-planned days and a buffer |
+| GET | `/api/daylogs/` | This account's sleep and medication logs |
+| PUT / DELETE | `/api/daylogs/<YYYY-MM-DD>/` | Save or remove a day's `{sleep_hours, sleep_quality, meds}` |
+| GET / POST | `/api/demo/` | Maya's demo, built in memory. Needs no account and never saves anything. POST can add a demo check-in, day log, re-planned days and a buffer |
 | GET | `/api/forecast/?days=3` | Three-day estimates with ranges and confidence labels |
 | GET | `/api/plan/` | 7-day plan with savings |
 | POST | `/api/parse/` | Read a sentence into levels `{text}` |
@@ -102,7 +104,13 @@ With `DJANGO_DEBUG=true` you can open these in the browser to explore them.
 
 ## The Money tab
 
-Money is the fourth tab, after Week plan, and holds every money prompt and setting: the question about yesterday's spending (when it's due), today's spending plan, the hard-day savings buffer (add or take any amount, with undo), and the money details (pay per work day, monthly rent and bills, daily spending allowance). The Week plan shows a one-line buffer summary that links here, and Check-in shows a reminder when yesterday's spending hasn't been logged. In Maya's demo, Money can be viewed but not changed. All amounts stay encrypted in the browser.
+Money is the fourth tab, after Week plan, and holds the hard-day savings buffer (add or take any amount, with undo) and money details (pay per work day, monthly rent and bills, daily spending allowance). Expenses is the fifth tab. The Week plan shows a one-line buffer summary that links to Money. In Maya's demo, Money can be viewed but not changed. All money amounts stay encrypted in the browser.
+
+## Sleep and medication
+
+The Check-in screen has an optional **Sleep and medication** section. Sleep tracking is on by default; medication tracking is opt-in and off by default. Missing details are neutral: the app never assumes medication was missed. Before today's check-in, short sleep and an explicitly logged "some" or "none" medication status can lower today's estimate using general rules. The adjustments are capped, shown next to the meter, and do not change a check-in the person has already reported. Future-day estimates use neutral sleep and medication values. This is a pattern guide, not medical advice.
+
+Sleep and medication are health information. For signed-in accounts, the values are stored as ordinary `DayLog` records in the account database (they are not encrypted like money). They are not written to application logs and DayLog is deliberately not available in Django admin. Local-only mode stores them on the current device. Turning a tracker off stops using and collecting that factor but keeps earlier entries; turn tracking back on to edit or clear them. **Download my data** includes DayLogs; **Clear all data** and account deletion remove them. Maya's example logs are generated in memory and never saved.
 
 ## Read aloud (text-to-speech)
 
@@ -150,7 +158,7 @@ Daily earnings, the rent and bills goal, the daily spending allowance, the last 
 
 Use **Expenses** to record today's purchases and edit yesterday's list (up to 30 entries per day; item details are kept for today and yesterday only), and **Money** in the header to set the daily allowance and add or take a chosen amount from the buffer. On an account, itemised expenses, including their notes, are encrypted with the other money details before they are sent to the server. **Undo** reverses up to ten recent check-in, plan, settings, and money changes until you sign out or reload the app.
 
-Check-ins (energy, pain, focus) are stored normally so the app can reflect the person's patterns, and the admin can see them.
+Check-ins (energy, pain, focus) are stored normally so the app can reflect the person's patterns, and the admin can see them. Sleep and medication logs are also account data, but are not exposed in admin; they are included in export and deleted with the account.
 
 ## Design and first-time guide
 

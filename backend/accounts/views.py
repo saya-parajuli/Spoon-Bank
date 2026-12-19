@@ -16,7 +16,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 
-from core.models import CheckIn, get_profile
+from core.models import CheckIn, DayLog, get_profile
 from ml.config import client_config
 
 from .emails import send_password_reset
@@ -222,9 +222,14 @@ def export_data(request):
     p = get_profile(user)
     data = {
         "account": {"username": user.get_username(), "email": user.email, "joined": user.date_joined.isoformat()},
-        "profile": {"name": p.name, "overrides": p.overrides, "encrypted_money": p.money_box},
+        "profile": {"name": p.name, "overrides": p.overrides, "track_sleep": p.track_sleep,
+                    "track_meds": p.track_meds, "encrypted_money": p.money_box},
         "checkins": [{"date": c.date.isoformat(), "energy": c.energy, "pain": c.pain, "focus": c.focus,
                       "source": c.source} for c in CheckIn.objects.filter(user=user)],
+        "daylogs": [{"date": log.date.isoformat(),
+                     "sleep_hours": float(log.sleep_hours) if log.sleep_hours is not None else None,
+                     "sleep_quality": log.sleep_quality, "meds": log.meds}
+                    for log in DayLog.objects.filter(user=user)],
         "note": "Your money details are encrypted with your password, so they appear here as scrambled text only you can open.",
     }
     resp = Response(data)

@@ -139,6 +139,195 @@ class ForecastTests(ApiTestCase):
         self.assertEqual((r["energy"], r["pain"], r["focus"]), (1, 1, 1))
 
 
+class DayLogApiTests(ApiTestCase):
+    def test_daylogs_are_private_and_can_be_partially_updated(self):
+        from core.models import DayLog
+
+        self.register("daylog")
+        today = timezone.localdate()
+        yesterday = today - timedelta(days=1)
+        url = f"/api/daylogs/{today.isoformat()}/"
+        first = self.put(url, {"sleep_hours": 5.25, "sleep_quality": 1})
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.json()["sleep_hours"], 5.25)
+        self.assertIsNone(first.json()["meds"])
+        second = self.put(url, {"meds": "some"})
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.json()["sleep_hours"], 5.25)
+        self.assertEqual(second.json()["meds"], "some")
+        self.put(f"/api/daylogs/{yesterday.isoformat()}/", {"sleep_hours": 7.5})
+        self.assertEqual(len(self.client.get("/api/daylogs/").json()["daylogs"]), 2)
+        self.assertEqual(DayLog.objects.filter(user__username="daylog").count(), 2)
+        self.post("/api/auth/logout/")
+        self.assertEqual(self.client.get("/api/daylogs/").status_code, 403)
+
+    def test_one_account_cannot_read_or_delete_another_accounts_daylog(self):
+        from core.models import DayLog
+
+        self.register("dayowner")
+        today = timezone.localdate()
+        url = f"/api/daylogs/{today.isoformat()}/"
+        self.put(url, {"sleep_hours": 5})
+        self.post("/api/auth/logout/")
+        self.fresh_csrf()
+        self.register("dayother")
+        self.assertEqual(self.client.get("/api/daylogs/").json()["daylogs"], [])
+        self.assertEqual(self.client.delete(url, **self.h).status_code, 204)
+        self.assertEqual(DayLog.objects.filter(user__username="dayowner").count(), 1)
+
+    def test_daylog_validation_and_future_dates(self):
+        self.register("dayvalid")
+        today = timezone.localdate()
+        url = f"/api/daylogs/{today.isoformat()}/"
+        for data in (
+            {"sleep_hours": 14.01}, {"sleep_hours": "not a number"},
+            {"sleep_hours": True}, {"sleep_hours": "NaN"},
+            {"sleep_quality": 0}, {"sleep_quality": 2.5},
+            {"sleep_quality": True}, {"meds": "private medication name"},
+        ):
+            response = self.put(url, data)
+            self.assertEqual(response.status_code, 400, data)
+            for value in ("not a number", "private medication name"):
+                self.assertNotIn(value, response.content.decode())
+        future = (today + timedelta(days=1)).isoformat()
+        self.assertEqual(self.put(f"/api/daylogs/{future}/", {"sleep_hours": 5}).status_code, 400)
+        self.assertEqual(self.put("/api/daylogs/not-a-date/", {"sleep_hours": 5}).status_code, 400)
+
+    def test_empty_daylog_update_removes_row_and_delete_is_idempotent(self):
+        from core.models import DayLog
+
+        self.register("dayclear")
+        today = timezone.localdate()
+        url = f"/api/daylogs/{today.isoformat()}/"
+        self.put(url, {"sleep_hours": 5, "meds": "all"})
+        cleared = self.put(url, {"sleep_hours": None, "meds": None})
+        self.assertEqual(cleared.status_code, 200)
+        self.assertEqual(DayLog.objects.filter(user__username="dayclear").count(), 0)
+        self.assertEqual(self.client.delete(url, **self.h).status_code, 204)
+
+    def test_tracking_settings_defaults_and_save(self):
+        from core.models import Profile
+
+        self.register("tracksettings")
+        settings = self.client.get("/api/settings/").json()
+        self.assertIs(settings["trackSleep"], True)
+        self.assertIs(settings["trackMeds"], False)
+        saved = self.put("/api/settings/", {"trackSleep": False, "trackMeds": True})
+        self.assertEqual(saved.status_code, 200)
+        profile = Profile.objects.get(user__username="tracksettings")
+        self.assertFalse(profile.track_sleep)
+        self.assertTrue(profile.track_meds)
+        self.assertEqual(self.put("/api/settings/", {"trackMeds": "yes"}).status_code, 400)
+
+    def test_daylogs_are_not_registered_in_admin(self):
+        from django.contrib import admin
+        from core.models import DayLog
+
+        self.assertNotIn(DayLog, admin.site._registry)
+
+    def test_delete_all_removes_daylogs_and_resets_tracking(self):
+        from core.models import DayLog, get_profile
+        from django.contrib.auth.models import User
+
+        self.register("deleteall")
+        user = User.objects.get(username="deleteall")
+        DayLog.objects.create(user=user, date=timezone.localdate(), sleep_hours=5, meds="none")
+        profile = get_profile(user)
+        profile.track_sleep, profile.track_meds = False, True
+        profile.save()
+        response = self.client.delete("/api/checkins/", **self.h)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(DayLog.objects.filter(user=user).exists())
+        profile.refresh_from_db()
+        self.assertEqual((profile.track_sleep, profile.track_meds), (True, False))
+
+    def test_demo_includes_daylogs_without_saving_them(self):
+        from core.models import DayLog
+
+        response = self.client.get("/api/demo/")
+        self.assertEqual(response.status_code, 200)
+        daylogs = response.json()["daylogs"]
+        self.assertTrue(daylogs)
+        self.assertIn("sleep_hours", daylogs[0])
+        self.assertEqual(DayLog.objects.count(), 0)
+
+
+class SleepMedicationForecastTests(TestCase):
+    def test_missing_data_is_neutral_and_total_adjustment_is_capped(self):
+        from ml.forecaster import sleep_meds_factors
+
+        today = timezone.localdate()
+        self.assertEqual(sleep_meds_factors({}, today)["total"], 0)
+        logs = {
+            today: {"sleep_hours": 0, "meds": "none"},
+            today - timedelta(days=1): {"sleep_hours": 0, "meds": "none"},
+            today - timedelta(days=2): {"sleep_hours": 0},
+        }
+        factors = sleep_meds_factors(logs, today, track_sleep=True, track_meds=True)
+        self.assertTrue(factors["capped"])
+        self.assertEqual(factors["total"], -C.MAX_SLEEP_MEDS_ADJUSTMENT)
+
+    def test_model_forecast_adjusts_today_once_and_future_days_stay_neutral(self):
+        from unittest.mock import patch
+        import ml.forecaster as forecaster
+
+        class FixedModel:
+            def predict(self, row):
+                return [0.0]
+
+        today = timezone.localdate()
+        history = {today - timedelta(days=offset): 5 for offset in range(1, 15)}
+        bundle = {
+            "features": forecaster.FEATURES,
+            "models": {quantile: FixedModel() for quantile in C.QUANTILES},
+            "adj": [0.0] * (C.HORIZON + 1),
+            "metrics": {"method": "test", "sources": {}},
+        }
+        rested = {today: {"sleep_hours": 8, "meds": "all"}}
+        short = {
+            today: {"sleep_hours": 4, "meds": "none"},
+            today - timedelta(days=1): {"sleep_hours": 8, "meds": "all"},
+        }
+        with patch.object(forecaster, "load_bundle", return_value=bundle), \
+             patch.object(forecaster, "model_info", return_value={"method": "ml", "label": "test", "metrics": None}):
+            good = forecaster.forecast(history, today, 2, rested, True, True)["days"]
+            low = forecaster.forecast(history, today, 2, short, True, True)["days"]
+            self.assertLess(low[0]["spoons"], good[0]["spoons"])
+            self.assertGreater(low[0]["pLow"], good[0]["pLow"])
+            self.assertEqual(low[1]["spoons"], good[1]["spoons"])
+            self.assertIn("factors", low[0])
+            self.assertTrue(any("slept about 4 hours" in reason for reason in low[0]["reasons"]))
+            checked = forecaster.forecast(
+                {**history, today: 4}, today, 1, short, True, True
+            )["days"][0]
+            self.assertTrue(checked["actual"])
+            self.assertEqual(checked["spoons"], 4)
+            self.assertNotIn("factors", checked)
+
+    def test_model_with_daylog_features_does_not_apply_general_rule_twice(self):
+        from unittest.mock import patch
+        import ml.forecaster as forecaster
+
+        class FixedModel:
+            def predict(self, row):
+                return [0.0]
+
+        today = timezone.localdate()
+        history = {today - timedelta(days=offset): 5 for offset in range(1, 15)}
+        bundle = {
+            "features": ("sleep_last_night_relative",),
+            "models": {quantile: FixedModel() for quantile in C.QUANTILES},
+            "adj": [0.0] * (C.HORIZON + 1),
+            "metrics": {"method": "test", "sources": {}},
+        }
+        logs = {today: {"sleep_hours": 3, "meds": "none"}}
+        with patch.object(forecaster, "load_bundle", return_value=bundle), \
+             patch.object(forecaster, "model_info", return_value={"method": "ml", "label": "test", "metrics": None}):
+            result = forecaster.forecast(history, today, 1, logs, True, True)["days"][0]
+        self.assertNotIn("factors", result)
+        self.assertNotIn("unadjusted", result)
+
+
 class PlannerTests(TestCase):
     def test_pacing_limits_work_streaks(self):
         strong = {"pLow": 0.0, "pMid": 0.1, "pHigh": 0.9}
