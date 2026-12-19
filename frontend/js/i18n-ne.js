@@ -592,3 +592,26 @@ window.NE_PATTERNS.push(
   [new RegExp("^The total adjustment was capped at ([\\d.]+) spoons\\.$"), "जम्मा समायोजन $1 चम्चामा सीमित गरिएको थियो।"],
   [new RegExp("^You slept about ([\\d.]+) hours last night, which can mean fewer spoons\\.$"), "हिजो राति तपाईं करिब $1 घण्टा सुत्नुभयो, जसले चम्चा कम हुन सक्छ।"]
 );
+
+/* Hands-free check-in (added Dec 19). The spoken phrases themselves are in js/voice-phrases.js. */
+Object.assign(window.NE, {
+ "Hands-free check-in": "हात नचलाई चेक-इन",
+ "Spoon Bank asks out loud and listens for your answers. You can also answer with the keys 1, 2 and 3.": "Spoon Bank ले बोलेर सोध्छ र तपाईंको जवाफ सुन्छ। १, २ र ३ थिचेर पनि जवाफ दिन सक्नुहुन्छ।",
+ "🎙 Start hands-free check-in": "🎙 हात नचलाई चेक-इन सुरु गर्नुहोस्",
+ "Listening…": "सुन्दैछ…",
+ "Waiting for your answer": "तपाईंको जवाफ पर्खँदै",
+ "Saving…": "सेभ गर्दै…",
+ "Answer": "जवाफ",
+ "Low (1)": "कम (१)", "Medium (2)": "मध्यम (२)", "High (3)": "धेरै (३)",
+ "Under 5h (1)": "५ घण्टाभन्दा कम (१)", "5–6h (2)": "५–६ घण्टा (२)", "7–8h (3)": "७–८ घण्टा (३)", "9h+ (4)": "९+ घण्टा (४)",
+ "Skip (S)": "छोड्नुहोस् (S)",
+ "Yes, save (Y)": "हो, सेभ गर्नुहोस् (Y)", "No, start again (N)": "होइन, फेरि सुरु गर्नुहोस् (N)",
+ "Repeat (R)": "फेरि सुन्नुहोस् (R)", "Stop (Esc)": "रोक्नुहोस् (Esc)"
+});
+
+/* Hear today's plan, and the end of the hands-free check-in (added Dec 19) */
+Object.assign(window.NE, {
+ "🔊 Hear today’s plan": "🔊 आजको योजना सुन्नुहोस्",
+ "Done (D)": "सकियो (D)"
+});
+

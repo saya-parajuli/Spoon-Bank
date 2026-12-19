@@ -15,10 +15,14 @@ require(path.join(__dirname, '..', 'js', 'i18n-ne.js'));
 require(path.join(__dirname, '..', 'js', 'i18n.js'));
 
 // English words that may stay as they are inside Nepali text
-const KEEP = /Spoon Bank|NVDA|TalkBack|VoiceOver|Google|Claude|Anthropic|gradient-boosted quantile regression|python manage\.py train_forecaster|Asha|Maya/g;
+const KEEP = /Esc|Spoon Bank|NVDA|TalkBack|VoiceOver|Google|Claude|Anthropic|gradient-boosted quantile regression|python manage\.py train_forecaster|Asha|Maya/g;
 const stillEnglish = s => /[A-Za-z]{2,}/.test(s.replace(KEEP, ''));
 
 const MESSAGES = [
+  '🔊 Hear today’s plan', 'Done (D)',
+  'Hands-free check-in', 'Spoon Bank asks out loud and listens for your answers. You can also answer with the keys 1, 2 and 3.',
+  '🎙 Start hands-free check-in', 'Listening…', 'Waiting for your answer', 'Saving…', 'Answer', 'Low (1)', 'Medium (2)', 'High (3)',
+  'Under 5h (1)', '5–6h (2)', '7–8h (3)', '9h+ (4)', 'Skip (S)', 'Yes, save (Y)', 'No, start again (N)', 'Repeat (R)', 'Stop (Esc)',
   'Read aloud (reads this screen)', 'Guide: how Spoon Bank works', 'Quick phrases',
   'Change to light', 'Change to rest', 'Change to work', '4 work days, 3 light days, 0 rest days',
   'Text size', 'Normal', 'Large', 'Larger',

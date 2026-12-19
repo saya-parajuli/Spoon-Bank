@@ -120,6 +120,17 @@ The **🔊 Read aloud** button in the header reads the current screen aloud in t
 - **Nepali voices:** many devices don't have one. Then a Hindi voice reads the Devanagari text, and Settings says so. Android phones can add a Nepali voice in their text-to-speech settings.
 - Code: `frontend/js/speak.js`. An axe accessibility scan of every screen, in English and Nepali, found no violations.
 
+## Hands-free check-in
+
+For people who can't see the screen or can't tap. On the Check-in screen, **🎙 Start hands-free check-in** opens a short spoken conversation: the app asks about energy, pain and focus (and last night's sleep, if sleep tracking is on), listens for short answers, reads them back, and saves only when the person says **yes** (or हो). It then says the spoon score and today's plan.
+
+- **Answers:** low / medium / high, or कम / मध्यम / धेरै, or "one, two, three" in either language. "Repeat" (फेरि) and "stop" (रोक्नुहोस्) work at any time; unclear answers are asked again.
+- **After saving, it stays with you:** it says the score and today's plan (and the amount to set aside, if money details are set), then says "repeat to hear this again, or done to finish". "Repeat" (फेरि) replays it, "done" (सकियो) or Escape closes, and two quiet turns end it gently. Someone who is already checked in can press **🔊 Hear today's plan** on the Check-in screen at any time. Rupee amounts are read by the device voice (a Hindi voice when the device has no Nepali one), because amounts can't be pre-recorded.
+- **Keys and buttons work at every step:** 1, 2, 3 (and 4 for sleep), Y / N, R to repeat, S to skip sleep, Escape to stop. Browsers without speech recognition, or a denied microphone, fall back to these automatically.
+- **Voices:** Nepali prompts are recordings made with the open-source Piper voice `ne_NP-google-medium`, speaker 6, a little slower than normal (`frontend/audio/ne/`, about 0.7 MB). English uses the device's voice. Listening uses the browser's speech recognition (best in Chrome and Edge; Chrome may send audio to Google to recognise it).
+- **Changing a phrase:** edit `frontend/js/voice-phrases.js`, then re-record with `tools/generate_voice_prompts.py` (instructions at the top of that file). A test fails if a Nepali phrase changes without being re-recorded.
+- **Credits:** Piper (GPL-3.0) is only used as a recording tool and is not part of the app. The Nepali voice was trained on Google's Nepali speech data (OpenSLR 43, CC BY-SA 4.0), so the recordings are shared under CC BY-SA 4.0.
+
 ## Languages: English and Nepali
 
 The **नेपाली / English** button in the header (also in **Settings → Language**) switches the whole app, including the sign-in screens, the guide, toasts and messages from the server. The choice is remembered on the device. In Nepali, voice check-in listens in Nepali (`ne-NP`; best in Chrome on Android), screen readers are told the page is Nepali, and the Noto Sans Devanagari font is used.

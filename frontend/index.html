@@ -122,6 +122,34 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<dialog id="voiceDlg" class="voicedlg" aria-labelledby="vTitle">
+  <h2 id="vTitle" tabindex="-1">Hands-free check-in</h2>
+  <p id="vPrompt" class="vprompt" translate="no"></p>
+  <p id="vStatus" class="vstatus" aria-live="polite"></p>
+  <div class="vanswers" data-kind="level" role="group" aria-label="Answer" hidden>
+    <button type="button" class="btn big" data-answer="1">Low (1)</button>
+    <button type="button" class="btn big" data-answer="2">Medium (2)</button>
+    <button type="button" class="btn big" data-answer="3">High (3)</button>
+  </div>
+  <div class="vanswers" data-kind="sleep" role="group" aria-label="Answer" hidden>
+    <button type="button" class="btn big" data-answer="4.5">Under 5h (1)</button>
+    <button type="button" class="btn big" data-answer="5.5">5–6h (2)</button>
+    <button type="button" class="btn big" data-answer="7.5">7–8h (3)</button>
+    <button type="button" class="btn big" data-answer="9">9h+ (4)</button>
+    <button type="button" class="btn" data-answer="skip">Skip (S)</button>
+  </div>
+  <div class="vanswers" data-kind="yesno" role="group" aria-label="Answer" hidden>
+    <button type="button" class="btn primary big" data-answer="yes">Yes, save (Y)</button>
+    <button type="button" class="btn big" data-answer="no">No, start again (N)</button>
+  </div>
+  <div class="vanswers" data-kind="after" role="group" aria-label="Answer" hidden>
+    <button type="button" class="btn primary big" data-answer="done">Done (D)</button>
+  </div>
+  <div class="row vcontrols">
+    <button type="button" class="btn" id="vRepeat">Repeat (R)</button>
+    <button type="button" class="btn" id="vStop">Stop (Esc)</button>
+  </div>
+</dialog>
 <script src="js/config.js"></script>
 <script src="js/i18n-ne.js"></script>
 <script src="js/i18n.js"></script>
@@ -129,8 +157,11 @@
 <script src="js/gentle-suggestions.js"></script>
 <script src="js/runway.js"></script>
 <script src="js/sleep-meds.js"></script>
+<script src="js/voice-phrases.js"></script>
+<script src="js/voice-match.js"></script>
 <script src="js/app.js"></script>
 <script src="js/speak.js"></script>
+<script src="js/voice-checkin.js"></script>
 
 </body>
 </html>
