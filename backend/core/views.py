@@ -314,7 +314,7 @@ def demo_view(request):
             demo_log["meds"] = meds
         daylogs[today] = demo_log
     daylog_map = {day: item for day, item in daylogs.items()}
-    track_meds = d.get("trackMeds") is not False
+    track_meds = C.MEDICATION_ENABLED and d.get("trackMeds") is not False
     fc3 = forecast(history, today, 3, daylog_map, track_sleep=True, track_meds=track_meds)
     fc7 = forecast(history, today, C.HORIZON, daylog_map, track_sleep=True, track_meds=track_meds)
     checkins = [{"date": r["date"].isoformat(), "energy": r["energy"], "pain": r["pain"], "focus": r["focus"],
@@ -338,7 +338,11 @@ def forecast_view(request):
         item.date: {"sleep_hours": item.sleep_hours, "sleep_quality": item.sleep_quality, "meds": item.meds}
         for item in DayLog.objects.filter(user=request.user)
     }
-    track_meds = profile.track_meds and request.query_params.get("trackMeds") != "false"
+    track_meds = (
+        C.MEDICATION_ENABLED
+        and profile.track_meds
+        and request.query_params.get("trackMeds") != "false"
+    )
     return Response(forecast(_history(request.user), _today(request), days, logs,
                              profile.track_sleep, track_meds))
 
@@ -351,7 +355,11 @@ def plan_view(request):
         item.date: {"sleep_hours": item.sleep_hours, "sleep_quality": item.sleep_quality, "meds": item.meds}
         for item in DayLog.objects.filter(user=request.user)
     }
-    track_meds = profile.track_meds and request.query_params.get("trackMeds") != "false"
+    track_meds = (
+        C.MEDICATION_ENABLED
+        and profile.track_meds
+        and request.query_params.get("trackMeds") != "false"
+    )
     fc = forecast(history, _today(request), C.HORIZON, logs, profile.track_sleep, track_meds)
     result = plan(fc["days"], get_profile(request.user).overrides, trailing_strong_run(history, fc["days"]))
     return Response({"plan": result, "forecast": {k: v for k, v in fc.items() if k != "days"}})
