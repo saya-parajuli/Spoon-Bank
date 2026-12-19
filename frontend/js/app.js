@@ -961,6 +961,13 @@ function renderDayLogSection(){
     h('p',{class:'daylog-hint'}, 'Optional. Missing details mean no adjustment; this is a guide, not medical advice.'),
     ...content);
 }
+function handsFreeCard(){
+  return h('section',{class:'card handsfree', 'aria-labelledby':'hfTitle'},
+    h('h2',{id:'hfTitle'}, 'Hands-free check-in'),
+    h('p',null, 'Spoon Bank asks out loud and listens for your answers. You can also answer with the keys 1, 2 and 3.'),
+    h('button',{class:'btn primary big', id:'handsFreeBtn', type:'button', 'data-fid':'handsfree',
+      onclick:() => { if (window.HandsFree) HandsFree.open(); }}, '🎙 Start hands-free check-in'));
+}
 function renderCheckin(){
   const t = todayKey(); const c = state.checkins[t];
   const name = state.settings.name;
@@ -1009,6 +1016,7 @@ function renderCheckin(){
   }
   return [
     h('div',{class:'headrow'}, h('div',null, h('span',{class:'step'}, 'Step 1 of 3'), h('h1',null, name ? 'How are you today, ' + name + '?' : 'How are you today?'), h('p',{class:'lede'}, 'Tap one option in each row, or say it in words. About ten seconds.'))),
+    handsFreeCard(),
     emailBanner(),
     moneyNudge(),
     feedbackBanner(),
@@ -1323,13 +1331,22 @@ async function deleteExpense(day, id){
   await refresh();
 }
 async function saveDayLog(){
-  const day = todayKey(), before = stateSnapshot(), body = {};
+  const body = {};
   if (state.settings.trackSleep){
     const rawHours = $('#sleepHours').value.trim();
     body.sleep_hours = rawHours === '' ? null : Number(rawHours);
     const quality = document.querySelector('input[name="sleepQuality"]:checked');
     body.sleep_quality = quality ? Number(quality.value) : null;
   }
+  await persistDayLog(body);
+}
+// Hands-free check-in: save last night's sleep hours, keeping any sleep quality already logged today.
+async function saveSleepHours(hours){
+  if (!state.settings.trackSleep) return;
+  await persistDayLog({ sleep_hours: hours });
+}
+async function persistDayLog(body){
+  const day = todayKey(), before = stateSnapshot();
   if (Object.values(body).every(value => value == null) && !state.daylogs[day]) return;
   try{
     if (DEMO){
@@ -2042,4 +2059,19 @@ if (window.I18N){
   document.addEventListener('spoonbank:lang', () => { syncLangControls(); render(); });
   syncLangControls();
 } else { $('#langBtn').hidden = true; }
+/* ---------- for the hands-free check-in (js/voice-checkin.js) ---------- */
+window.SpoonBank = {
+  trackSleep: () => !!state.settings.trackSleep,
+  setLevels(energy, pain, focus){ draft.energy = energy; draft.pain = pain; draft.focus = focus; draft.source = 'voice'; render(); },
+  saveCheckin: () => saveCheckin(),
+  saveSleepHours: hours => saveSleepHours(hours),
+  checkedInToday: () => !!state.checkins[todayKey()],
+  spoonsToday: () => { const c = state.checkins[todayKey()]; return c ? spoonsOf(c) : 0; },
+  planToday(){
+    const t = todayKey(), o = (state.settings.overrides || {})[t];
+    if (o) return o;
+    const d = derived.plan && (derived.plan.days || []).find(x => x.date === t);
+    return d ? d.type : null;
+  }
+};
 })();

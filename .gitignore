@@ -16,3 +16,7 @@ backend/ml/artifacts/metrics.json
 # Editors / OS
 .DS_Store
 Thumbs.db
+
+# Piper (only for recording the hands-free check-in phrases; see tools/generate_voice_prompts.py)
+.venv-tts/
+tools/piper_voices/

@@ -335,3 +335,15 @@ main > .card + .card, main > .card + section, main > section + section{margin-to
 @media (min-width:721px) and (max-width:1799px){ #openGuide .lbl-text, #openFeedback .lbl-text, .brand small{display:none} }
 /* five tabs: a little tighter on small laptops so the header stays on one row */
 @media (min-width:721px) and (max-width:1100px){ .tab{padding:8px 10px;font-size:.9rem} .tab svg{display:none} .site-header{gap:10px} }
+
+/* Hands-free check-in */
+.handsfree h2{margin:0 0 4px}
+.handsfree p{margin:0 0 12px;color:var(--ink-soft)}
+.voicedlg{max-width:min(560px,94vw);width:100%}
+.voicedlg h2{margin:0 0 10px}
+.vprompt{font-size:1.3rem;line-height:1.5;margin:0 0 10px;min-height:3em}
+.vprompt:lang(ne){font-family:"Noto Sans Devanagari", var(--font-body)}
+.vstatus{margin:0 0 14px;font-weight:700;color:var(--brand);min-height:1.5em}
+.vanswers{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+.vanswers .btn{flex:1 1 auto;min-width:7rem}
+.vcontrols{gap:10px}
