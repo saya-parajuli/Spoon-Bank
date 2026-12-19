@@ -27,6 +27,8 @@ SLEEP_DEBT_SPOONS_PER_HOUR = 0.15
 SLEEP_DEBT_PENALTY_CAP = 0.75
 MEDS_NONE_TODAY_PENALTY = 0.8
 MEDS_NONE_YESTERDAY_PENALTY = 0.3
+# Medication effects are deferred until the frontend is ready to collect this data.
+MEDICATION_ENABLED = False
 MAX_SLEEP_MEDS_ADJUSTMENT = 3.0
 
 # Planner: how much each kind of day is worth, depending on how the day turns out.

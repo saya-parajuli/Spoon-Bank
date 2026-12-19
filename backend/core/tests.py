@@ -157,6 +157,36 @@ class ForecastTests(ApiTestCase):
                 self.assertFalse(forecast_mock.call_args.args[-1])
         self.assertTrue(DayLog.objects.filter(user=user, date=today, meds="none").exists())
 
+    def test_forecast_disables_medication_by_default_for_tracked_profile(self):
+        from django.contrib.auth.models import User
+        from core.models import DayLog, get_profile
+        from unittest.mock import patch
+
+        self.register("medsdefaultoff")
+        user = User.objects.get(username="medsdefaultoff")
+        profile = get_profile(user)
+        profile.track_meds = True
+        profile.save()
+
+        today = timezone.localdate()
+        yesterday = today - timedelta(days=1)
+        checkin_day = yesterday - timedelta(days=1)
+        self.put(
+            f"/api/checkins/{checkin_day.isoformat()}/",
+            {"energy": 3, "pain": 1, "focus": 3},
+        )
+        DayLog.objects.create(user=user, date=yesterday, meds="none")
+        DayLog.objects.create(user=user, date=today, meds="all")
+
+        with patch("ml.forecaster.load_bundle", return_value=None):
+            response = self.client.get("/api/forecast/")
+
+        self.assertEqual(response.status_code, 200)
+        factors = response.json()["days"][0]["factors"]
+        self.assertEqual(factors["medsToday"], 0)
+        self.assertEqual(factors["medsYesterday"], 0)
+        self.assertTrue(DayLog.objects.filter(user=user, date=yesterday, meds="none").exists())
+
     def test_demo_can_disable_medication_effects_without_removing_demo_data(self):
         from unittest.mock import patch
 
@@ -168,6 +198,18 @@ class ForecastTests(ApiTestCase):
         self.assertEqual(response.json()["settings"]["trackMeds"], False)
         self.assertTrue(all(call.kwargs["track_meds"] is False for call in forecast_mock.call_args_list))
         self.assertTrue(any(log.get("meds") == "none" for log in response.json()["daylogs"]))
+
+    def test_demo_disables_medication_by_default(self):
+        from unittest.mock import patch
+
+        with patch("core.views.forecast", return_value={"days":[]}) as forecast_mock, \
+             patch("core.views.plan", return_value={"days":[]}), \
+             patch("core.views.trailing_strong_run", return_value=0):
+            response = self.post("/api/demo/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()["settings"]["trackMeds"])
+        self.assertTrue(all(call.kwargs["track_meds"] is False for call in forecast_mock.call_args_list))
 
     def test_parse_keywords(self):
         self.register("sonika")
