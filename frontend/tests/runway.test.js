@@ -40,3 +40,27 @@ assert.strictEqual(r.fewestRestDays, 0);
 assert.strictEqual(r.mostRestDays, 0);
 
 console.log('runway tests passed');
+
+// Paid leave: the earliest rest days in a month cost nothing while leave is left.
+const week = () => [
+  { date: '2026-12-29', type: 'rest' }, { date: '2026-12-30', type: 'work' },
+  { date: '2026-12-31', type: 'rest' }, { date: '2027-01-01', type: 'rest' }];
+let days = week();
+let spare = R.applyLeave({ paidLeaveDays: 2, leaveUsed: 1, leaveMonth: '2026-12' }, days);
+assert.deepStrictEqual(days.map(d => d.paidLeave), [true, false, false, true], 'one leave left in December, a fresh allowance in January');
+assert.strictEqual(spare, 1, 'one January leave day is still free');
+// Daily wage worker (no paid leave): nothing changes.
+days = week();
+assert.strictEqual(R.applyLeave({ dailyEarn: 2000 }, days), 0);
+assert(days.every(d => d.paidLeave === false));
+// Last month's used count does not carry over.
+assert.strictEqual(R.leaveLeft({ paidLeaveDays: 3, leaveUsed: 3, leaveMonth: '2026-11' }, '2026-12'), 3);
+assert.strictEqual(R.leaveLeft({ paidLeaveDays: 3, leaveUsed: 9, leaveMonth: '2026-12' }, '2026-12'), 0);
+// A day already recorded as leave is paid without using a second leave day.
+days = [{ date: '2026-12-19', type: 'rest' }, { date: '2026-12-20', type: 'rest' }];
+R.applyLeave({ paidLeaveDays: 1, leaveUsed: 1, leaveMonth: '2026-12', leaveDates: ['2026-12-19'] }, days);
+assert.deepStrictEqual(days.map(d => d.paidLeave), [true, false]);
+// Overtime belongs to its month.
+assert.strictEqual(R.overtimeThisMonth({ overtimeTotal: 900, overtimeMonth: '2026-12' }, '2026-12'), 900);
+assert.strictEqual(R.overtimeThisMonth({ overtimeTotal: 900, overtimeMonth: '2026-11' }, '2026-12'), 0);
+console.log('paid leave tests passed');

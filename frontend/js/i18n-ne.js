@@ -615,3 +615,50 @@ Object.assign(window.NE, {
  "Done (D)": "सकियो (D)"
 });
 
+Object.assign(window.NE, {
+ "Paid leave covers it": "तलबी बिदाले धान्छ",
+ "Paid leave pays for this rest day, so your wages are not cut.": "यो आरामको दिन तलबी बिदामा पर्छ, त्यसैले तपाईंको ज्याला काटिँदैन।",
+ "Paid leave and overtime": "तलबी बिदा र ओभरटाइम",
+ "Today is paid leave": "आज तलबी बिदा हो",
+ "Not on leave today": "आज बिदामा छैन",
+ "I’m on paid leave today": "म आज तलबी बिदामा छु",
+ "Add overtime pay": "ओभरटाइम ज्याला थप्नुहोस्",
+ "Enter the overtime hours, between 0.5 and 24.": "ओभरटाइम घण्टा लेख्नुहोस्, 0.5 देखि 24 सम्म।",
+ "Today is paid leave and set as a rest day": "आज तलबी बिदा हो र आरामको दिन बनाइयो",
+ "Paid leave removed for today": "आजको तलबी बिदा हटाइयो",
+ "Paid leave days per month": "महिनामा तलबी बिदाका दिन",
+ "Optional. Rest days up to this number each month are paid, so they don’t cut your wages. Leave empty if you’re paid only for days you work.": "ऐच्छिक। हरेक महिना यति दिनसम्मको आरामको तलब पाइन्छ, त्यसैले ज्याला काटिँदैन। काम गरेको दिनको मात्र ज्याला पाउनुहुन्छ भने खाली छोड्नुहोस्।",
+ "Paid leave already used this month": "यो महिना लिइसकेको तलबी बिदा",
+ "Starts again from 0 each month.": "हरेक महिना 0 बाट फेरि सुरु हुन्छ।",
+ "Overtime pay per hour (NPR)": "प्रति घण्टा ओभरटाइम ज्याला (रु.)",
+ "Optional. Lets you log overtime hours and see the extra pay.": "ऐच्छिक। ओभरटाइम घण्टा लेख्न र थप कमाइ हेर्न मिल्छ।",
+ "paid leave": "तलबी बिदा",
+ "overtime": "ओभरटाइम",
+ "Did you do overtime today?": "तपाईंले आज ओभरटाइम गर्नुभयो?",
+ "Yes, I did": "हो, गरें",
+ "No, not today": "अहँ, आज गरिनँ",
+ "Don’t ask after check-in": "चेक-इनपछि नसोध्नुहोस्",
+ "Ask me after check-in again": "चेक-इनपछि फेरि सोध्नुहोस्",
+ "How many hours of overtime?": "कति घण्टा ओभरटाइम?",
+ "How much are you paid per overtime hour? (NPR)": "ओभरटाइमको प्रति घण्टा कति पाउनुहुन्छ? (रु.)",
+ "No overtime today.": "आज ओभरटाइम छैन।",
+ "Add overtime hours": "ओभरटाइम घण्टा थप्नुहोस्",
+ "Enter what you’re paid per overtime hour.": "ओभरटाइमको प्रति घण्टा कति पाउनुहुन्छ, लेख्नुहोस्।",
+ "Noted: no overtime today": "टिपियो: आज ओभरटाइम छैन",
+ "You can still log overtime in Money": "पैसा खण्डमा अझै ओभरटाइम लेख्न सकिन्छ",
+ "Spoon Bank will ask after each check-in": "Spoon Bank हरेक चेक-इनपछि सोध्नेछ",
+ "A rest day on paid leave costs no wages.": "तलबी बिदाको आरामले ज्याला काटिँदैन।",
+ "Every rest day is unpaid.": "हरेक आरामको दिन बिना तलबको हो।",
+ "If your job gives paid leave, add how many days a month under Your money details.": "तपाईंको काममा तलबी बिदा छ भने ‘तपाईंको पैसाको विवरण’ मा महिनाको कति दिन भन्ने थप्नुहोस्।"
+});
+window.NE_PATTERNS.push(
+  [new RegExp("^paid leave days? left this month, out of (\\d+)$"), "दिन तलबी बिदा बाँकी (यो महिनाको $1 मध्ये)"],
+  [new RegExp("^After that, each rest day costs about (NPR [\\d,]+) in unpaid wages\\.$"), "त्यसपछि हरेक आरामको दिनमा करिब $1 ज्याला गुम्छ।"],
+  [new RegExp("^Every rest day is unpaid, about (NPR [\\d,]+) in lost wages\\.$"), "हरेक आरामको दिन बिना तलबको हो, करिब $1 ज्याला गुम्छ।"],
+  [new RegExp("^Overtime this month: (NPR [\\d,]+) at (NPR [\\d,]+) an hour$"), "यो महिनाको ओभरटाइम: $1, प्रति घण्टा $2 का दरले"],
+  [new RegExp("^Added (NPR [\\d,]+) overtime pay\\. It’s filled in under the buffer if you want to save it\\.$"), "$1 ओभरटाइम ज्याला थपियो। बचत गर्न चाहनुहुन्छ भने बचत कोषमा यो रकम भरिएको छ।"],
+  [new RegExp("^Plus (\\d+) paid leave days? left this month$"), "साथै यो महिना $1 दिन तलबी बिदा बाँकी"],
+  [new RegExp("^You logged (\\d+(?:\\.\\d+)?) hours? of overtime today\\.$"), "तपाईंले आज $1 घण्टा ओभरटाइम लेख्नुभयो।"],
+  [new RegExp("^At (NPR [\\d,]+) an hour$"), "प्रति घण्टा $1 का दरले"],
+  [new RegExp("^Added (NPR [\\d,]+) overtime pay\\. Open Money if you want to save it in your buffer\\.$"), "$1 ओभरटाइम ज्याला थपियो। बचत कोषमा राख्न चाहनुहुन्छ भने पैसा खण्ड खोल्नुहोस्।"]
+);

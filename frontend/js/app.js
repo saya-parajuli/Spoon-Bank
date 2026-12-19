@@ -50,7 +50,7 @@ function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add
 
 /* ---------- state ---------- */
 const LKEY = 'spoonbank:v1';
-const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, dailyEarnLow:0, medication:0, therapy:0, transport:0, buffer:0, dailyBudget:0, spent:{}, items:{}, overrides:{}, showGentleSuggestions:GentleSuggestions.DEFAULT_ENABLED, gentleSuggestionsDismissed:'', trackSleep:true, trackMeds:false, sample:false, updatedAt:0});
+const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, dailyEarnLow:0, medication:0, therapy:0, transport:0, buffer:0, dailyBudget:0, paidLeaveDays:0, leaveUsed:0, leaveMonth:'', leaveDates:[], overtimeRate:0, overtimeTotal:0, overtimeMonth:'', overtimeDay:'', overtimeDayHours:0, overtimeOff:false, spent:{}, items:{}, overrides:{}, showGentleSuggestions:GentleSuggestions.DEFAULT_ENABLED, gentleSuggestionsDismissed:'', trackSleep:true, trackMeds:false, sample:false, updatedAt:0});
 let state = { checkins:{}, daylogs:{}, settings: defaultSettings() };
 const undoStack = [];
 let undoBusy = false;
@@ -88,6 +88,15 @@ function cleanDayLogs(raw){
   return logs;
 }
 function hasSleepEntry(log){ return !!log && (log.sleep_hours != null || log.sleep_quality != null); }
+// Paid leave and overtime: counts and amounts, plus the 'YYYY-MM' month the used counts belong to.
+function cleanPay(o){
+  const num = v => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : 0; };
+  const month = v => /^\d{4}-\d{2}$/.test(String(v || '')) ? String(v) : '';
+  return { paidLeaveDays: Math.min(31, Math.floor(num(o && o.paidLeaveDays))), leaveUsed: Math.min(31, Math.floor(num(o && o.leaveUsed))), leaveMonth: month(o && o.leaveMonth),
+    leaveDates: (Array.isArray(o && o.leaveDates) ? o.leaveDates : []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(String(d)) && String(d).slice(0, 7) === month(o.leaveMonth)).slice(0, 31),
+    overtimeRate: num(o && o.overtimeRate), overtimeTotal: num(o && o.overtimeTotal), overtimeMonth: month(o && o.overtimeMonth),
+    overtimeDay: /^\d{4}-\d{2}-\d{2}$/.test(String(o && o.overtimeDay || '')) ? String(o.overtimeDay) : '', overtimeDayHours: Math.min(24, num(o && o.overtimeDayHours)), overtimeOff: !!(o && o.overtimeOff) };
+}
 function cleanSettings(o){
   const d = defaultSettings();
   if (!o || typeof o !== 'object') return d;
@@ -96,7 +105,7 @@ function cleanSettings(o){
   if (o.overrides && typeof o.overrides === 'object') for (const k in o.overrides){ if (/^\d{4}-\d{2}-\d{2}$/.test(k) && ['work','light','rest'].includes(o.overrides[k])) ov[k] = o.overrides[k]; }
   const dismissed = typeof o.gentleSuggestionsDismissed === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.gentleSuggestionsDismissed)
     ? o.gentleSuggestionsDismissed : '';
-  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), dailyEarnLow: num(o.dailyEarnLow, 0), medication: num(o.medication, 0), therapy: num(o.therapy, 0), transport: num(o.transport, 0), buffer: num(o.buffer, 0), dailyBudget: num(o.dailyBudget, 0), spent: cleanSpent(o.spent), items: cleanItems(o.items), overrides: ov, showGentleSuggestions: o.showGentleSuggestions === true, gentleSuggestionsDismissed: dismissed, trackSleep: typeof o.trackSleep === 'boolean' ? o.trackSleep : d.trackSleep, trackMeds: false, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
+  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), dailyEarnLow: num(o.dailyEarnLow, 0), medication: num(o.medication, 0), therapy: num(o.therapy, 0), transport: num(o.transport, 0), buffer: num(o.buffer, 0), dailyBudget: num(o.dailyBudget, 0), ...cleanPay(o), spent: cleanSpent(o.spent), items: cleanItems(o.items), overrides: ov, showGentleSuggestions: o.showGentleSuggestions === true, gentleSuggestionsDismissed: dismissed, trackSleep: typeof o.trackSleep === 'boolean' ? o.trackSleep : d.trackSleep, trackMeds: false, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
 }
 function loadLocal(){
   try{
@@ -254,11 +263,11 @@ async function loadAccountData(){
 }
 async function apiPutSettings(){
   if (!MONEY.key){ MONEY.locked = true; render(); return false; }
-  const { dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, spent, items, ...rest } = state.settings;
+  const { dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, paidLeaveDays, leaveUsed, leaveMonth, leaveDates, overtimeRate, overtimeTotal, overtimeMonth, overtimeDay, overtimeDayHours, overtimeOff, spent, items, ...rest } = state.settings;
   try{
-    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, spent, items }) };
+    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, paidLeaveDays, leaveUsed, leaveMonth, leaveDates, overtimeRate, overtimeTotal, overtimeMonth, overtimeDay, overtimeDayHours, overtimeOff, spent, items }) };
     const s = await api('/api/settings/?' + tq(), { method:'PUT', body });
-    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, spent, items };
+    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, paidLeaveDays, leaveUsed, leaveMonth, leaveDates, overtimeRate, overtimeTotal, overtimeMonth, overtimeDay, overtimeDayHours, overtimeOff, spent, items };
     MONEY.box = s.moneyBox || ''; setSync('server'); return true;
   }catch(e){ toast(e.message); setSync('error'); return false; }
 }
@@ -420,6 +429,7 @@ function setMoney(m){
   state.settings.transport = num(m && m.transport, 0);
   state.settings.buffer = num(m && m.buffer, 0);
   state.settings.dailyBudget = num(m && m.dailyBudget, 0);
+  Object.assign(state.settings, cleanPay(m));
   state.settings.spent = cleanSpent(m && m.spent);
   state.settings.items = cleanItems(m && m.items);
 }
@@ -473,7 +483,11 @@ function applyMoney(P, st){
   if (!P) return P;
   const earn = Runway.restDayCost(st), days = P.days.map(d => ({ ...d }));
   const r100 = x => Math.round(x / 100) * 100;
-  const hard = days.reduce((s, x) => s + (x.type === 'rest' ? 1 : (x.pLow || 0) * (x.type === 'light' ? 0.6 : 1)), 0);
+  // Rest days paid leave pays for cost nothing; spare leave days also cover unplanned hard days.
+  const spareLeave = Runway.applyLeave(st, days);
+  const hardRest = days.filter(x => x.type === 'rest' && !x.paidLeave).length;
+  const hardOther = days.reduce((s, x) => s + (x.type === 'rest' ? 0 : (x.pLow || 0) * (x.type === 'light' ? 0.6 : 1)), 0);
+  const hard = hardRest + Math.max(0, hardOther - spareLeave);
   const needed = r100(hard * earn), gap = Math.max(0, needed - st.buffer);
   const share = x => (CONFIG.saveShare || {})[x.type] || 0;
   const wsum = days.reduce((s, x) => s + share(x), 0);
@@ -486,7 +500,8 @@ function applyMoney(P, st){
   }
   let bal = st.buffer;
   for (const x of days){
-    if (x.type === 'rest'){ x.covered = bal >= earn; x.short = Math.max(0, earn - bal); bal = Math.max(0, bal - earn); }
+    if (x.type === 'rest' && x.paidLeave){ x.covered = true; x.short = 0; }
+    else if (x.type === 'rest'){ x.covered = bal >= earn; x.short = Math.max(0, earn - bal); bal = Math.max(0, bal - earn); }
     else bal += x.save;
   }
   const opt = addMoneyOptions(days, st);
@@ -498,6 +513,7 @@ function addMoneyOptions(days, st){
   let shortDays = 0, shortTotal = 0;
   for (const x of days){
     x.option = null;
+    if (x.paidLeave) x.why = (x.why || []).concat('Paid leave pays for this rest day, so your wages are not cut.');
     if (x.type === 'rest' && x.short > 0){
       shortDays++; shortTotal += x.short;
       x.option = { type: 'light', amount: x.short };
@@ -748,7 +764,10 @@ function plan(){
   const earn = Runway.restDayCost(st);
   const HW = CONFIG.hardDayChance;
   const hardW = d => d.type === 'rest' ? HW.rest : d.type === 'light' ? (d.conf === 'uncertain' ? HW.uncertainLight : HW.light) : HW.work;
-  const hard = types.reduce((s,d)=>s+hardW(d),0);
+  const spareLeave = Runway.applyLeave(st, types);
+  const hardRest = types.reduce((s,d)=>s+(d.type === 'rest' && !d.paidLeave ? hardW(d) : 0),0);
+  const hardOther = types.reduce((s,d)=>s+(d.type === 'rest' ? 0 : hardW(d)),0);
+  const hard = hardRest + Math.max(0, hardOther - spareLeave);
   const needed = r100(hard * earn);
   const gap = Math.max(0, needed - st.buffer);
   const w = d => d.type === 'work' ? CONFIG.saveShare.work : d.type === 'light' ? CONFIG.saveShare.light : 0;
@@ -762,7 +781,8 @@ function plan(){
   }
   let bal = st.buffer;
   for (const d of types){
-    if (d.type === 'rest'){ d.covered = bal >= earn; d.short = Math.max(0, earn - bal); bal = Math.max(0, bal - earn); }
+    if (d.type === 'rest' && d.paidLeave){ d.covered = true; d.short = 0; }
+    else if (d.type === 'rest'){ d.covered = bal >= earn; d.short = Math.max(0, earn - bal); bal = Math.max(0, bal - earn); }
     else bal += d.save;
   }
   const counts = { work:0, light:0, rest:0 };
@@ -1024,7 +1044,7 @@ function renderCheckin(){
     moneyNudge(),
     feedbackBanner(),
     sampleBanner(),
-    h('div',{class:'grid-checkin'}, h('div',null,form,renderDayLogSection()), h('div',null,tcard,renderGentleSuggestions(),recent))
+    h('div',{class:'grid-checkin'}, h('div',null,form,renderDayLogSection()), h('div',null,tcard,overtimeQuestion('checkin'),renderGentleSuggestions(),recent))
   ];
 }
 function gentleSuggestionsDue(){
@@ -1113,7 +1133,8 @@ function renderWeek(){
   P.days.forEach(d => {
     const dd = parseKey(d.date); const T = TYPE[d.type];
     let money;
-    if (d.type === 'rest') money = d.covered ? h('span',{class:'save'}, 'Buffer covers it') : h('span',{class:'save'}, 'Buffer short ' + npr(d.short));
+    if (d.type === 'rest' && d.paidLeave) money = h('span',{class:'save'}, 'Paid leave covers it');
+    else if (d.type === 'rest') money = d.covered ? h('span',{class:'save'}, 'Buffer covers it') : h('span',{class:'save'}, 'Buffer short ' + npr(d.short));
     else money = d.save ? h('span',{class:'save'}, 'Save ' + npr(d.save)) : h('span',{class:'save', style:'opacity:.75'}, 'No saving needed');
     const next = { work:'light', light:'rest', rest:'work' }[d.type];
     grid.append(h('article',{class:'day ' + d.type + (d.date === t ? ' istoday' : '')},
@@ -1214,9 +1235,113 @@ function bufferCard(P){
       h('p',{class:'amt'}, npr(st.buffer), h('span',{class:'of'}, ' of ' + npr(st.billsGoal) + ' rent & bills goal (' + pct + '%)')),
       h('div',{class:'progress', role:'progressbar', 'aria-valuemin':'0', 'aria-valuemax':'100', 'aria-valuenow':String(pct), 'aria-label':'Buffer progress'}, h('i',{style:'width:' + pct + '%'})),
       h('div',{style:'font-size:.9rem;margin-bottom:6px'}, 'Covers ' + coverText(RW) + ' at ' + (ranged ? npr(RW.restDayCostLow) + ' to ' + npr(RW.restDayCost) : npr(st.dailyEarn)) + '/day'),
+      Runway.leaveLeft(st, Runway.monthOf(todayKey())) > 0 ? h('div',{style:'font-size:.9rem;margin-bottom:6px'}, 'Plus ' + Runway.leaveLeft(st, Runway.monthOf(todayKey())) + ' paid leave day' + (Runway.leaveLeft(st, Runway.monthOf(todayKey())) === 1 ? '' : 's') + ' left this month') : null,
       RW.monthlyMustPay > st.billsGoal ? h('div',{style:'font-size:.9rem;margin-bottom:6px'}, 'Covers about ' + RW.essentialDays + ' day' + (RW.essentialDays === 1 ? '' : 's') + ' of essentials (bills, medication, therapy, transport)') : null,
       status),
     adjust);
+}
+/* Paid leave and overtime: a paid leave day costs no wages; overtime pay can go to the buffer. */
+function payCard(){
+  const st = state.settings, month = Runway.monthOf(todayKey()), t = todayKey();
+  const per = Math.floor(Runway.num(st.paidLeaveDays)), left = Runway.leaveLeft(st, month);
+  const onLeave = Runway.leaveDates(st, month).includes(t);
+  const ot = Runway.overtimeThisMonth(st, month), rate = Runway.num(st.overtimeRate);
+  const leave = per > 0
+    ? h('div',null,
+        h('p',{class:'amt'}, String(left), h('span',{class:'of'}, (left === 1 ? ' paid leave day' : ' paid leave days') + ' left this month, out of ' + per)),
+        h('p',{class:'paynote'}, 'A rest day on paid leave costs no wages.' + (st.dailyEarn > 0 ? ' After that, each rest day costs about ' + npr(st.dailyEarn) + ' in unpaid wages.' : '')),
+        DEMO ? null : onLeave
+          ? h('div',{class:'row'}, h('span',{class:'ok'}, 'Today is paid leave'),
+              h('button',{class:'linkbtn', type:'button', 'data-fid':'m-leave-off', onclick: () => takeLeaveToday(false)}, 'Not on leave today'))
+          : h('button',{class:'btn', type:'button', 'data-fid':'m-leave', disabled: left < 1 || null, onclick: () => takeLeaveToday(true)}, 'I’m on paid leave today'))
+    : h('p',{class:'paynote'}, 'Every rest day is unpaid' + (st.dailyEarn > 0 ? ', about ' + npr(st.dailyEarn) + ' in lost wages.' : '.') + ' If your job gives paid leave, add how many days a month under Your money details.');
+  const overtime = h('div',null,
+    ot > 0 ? h('p',{class:'paynote'}, 'Overtime this month: ' + npr(ot) + ' at ' + npr(rate) + ' an hour') : null,
+    overtimeQuestion('money'));
+  return h('section',{class:'card', 'aria-labelledby':'payTitle'},
+    h('h2',{id:'payTitle', class:'cardtitle'}, 'Paid leave and overtime'), leave, overtime);
+}
+async function takeLeaveToday(on){
+  const before = stateSnapshot(), st = state.settings, month = Runway.monthOf(todayKey()), t = todayKey();
+  if (st.leaveMonth !== month){ st.leaveMonth = month; st.leaveUsed = 0; st.leaveDates = []; }
+  const dates = st.leaveDates || [];
+  if (on && !dates.includes(t)){
+    if (Runway.leaveLeft(st, month) < 1) return;
+    st.leaveDates = dates.concat(t); st.leaveUsed = Runway.num(st.leaveUsed) + 1;
+    st.overrides[t] = 'rest';
+  } else if (!on && dates.includes(t)){
+    st.leaveDates = dates.filter(d => d !== t); st.leaveUsed = Math.max(0, Runway.num(st.leaveUsed) - 1);
+  } else return;
+  if (!await saveUndoableSettings(before, 'paid leave')) return;
+  toast(on ? 'Today is paid leave and set as a rest day' : 'Paid leave removed for today');
+  await refresh();
+}
+/* "Did you do overtime today?" Asked on Check-in after checking in (until answered for the day,
+   or until the person turns it off) and always available on Money. */
+const otAsk = { yes: false };
+function overtimeQuestion(where){
+  if (DEMO || (API.on && !API.user)) return null;
+  const st = state.settings, t = todayKey(), rate = Runway.num(st.overtimeRate);
+  const answered = st.overtimeDay === t;
+  if (where === 'checkin' && (answered || st.overtimeOff || !state.checkins[t])) return null;
+  const wrap = (...kids) => where === 'checkin'
+    ? h('section',{class:'card', 'aria-labelledby':'otTitle'}, h('h2',{id:'otTitle', class:'cardtitle'}, 'Did you do overtime today?'), ...kids)
+    : h('div',{class:'otask'}, h('h3',{class:'ottitle'}, 'Did you do overtime today?'), ...kids);
+  const turnOn = st.overtimeOff ? h('button',{class:'linkbtn', type:'button', 'data-fid':'ot-on', onclick: () => setOvertimeOff(false)}, 'Ask me after check-in again') : null;
+  if (answered && !otAsk.yes){
+    const hrs = Runway.num(st.overtimeDayHours);
+    return wrap(h('p',{class:'paynote'}, hrs > 0 ? 'You logged ' + hrs + ' hour' + (hrs === 1 ? '' : 's') + ' of overtime today.' : 'No overtime today.'),
+      h('div',{class:'row'}, h('button',{class:'linkbtn', type:'button', 'data-fid':'ot-more', onclick: () => { otAsk.yes = true; render(); }}, 'Add overtime hours'), turnOn));
+  }
+  if (!otAsk.yes) return wrap(
+    h('div',{class:'row'},
+      h('button',{class:'btn primary', type:'button', 'data-fid':'ot-yes-' + where, onclick: () => { otAsk.yes = true; render(); }}, 'Yes, I did'),
+      h('button',{class:'btn', type:'button', 'data-fid':'ot-no-' + where, onclick: answerNoOvertime}, 'No, not today'),
+      where === 'checkin' ? h('button',{class:'linkbtn', type:'button', 'data-fid':'ot-off', onclick: () => setOvertimeOff(true)}, 'Don’t ask after check-in') : turnOn));
+  const field = (id, key, label, step, max) => h('div',{class:'field'}, h('label',{for:id}, label),
+    h('input',{id, type:'number', min:'0', max: max || null, step, inputmode:'decimal', 'data-fid':'f-' + id, value: moneyDraft[key] || '',
+      oninput: e => { moneyDraft[key] = e.target.value; }}));
+  return wrap(
+    field('otHours-' + where, 'otHours', 'How many hours of overtime?', '0.5', '24'),
+    rate > 0 ? h('p',{class:'paynote'}, 'At ' + npr(rate) + ' an hour') : field('otRateAsk-' + where, 'otRateAsk', 'How much are you paid per overtime hour? (NPR)', '10'),
+    h('div',{class:'row'},
+      h('button',{class:'btn primary', type:'button', 'data-fid':'ot-add-' + where, onclick: () => logOvertime(where)}, 'Add overtime pay'),
+      h('button',{class:'linkbtn', type:'button', 'data-fid':'ot-cancel-' + where, onclick: () => { otAsk.yes = false; render(); }}, 'Cancel')),
+    h('p',{class:'parsenote', id:'otError', role:'alert', style:'color:var(--danger)'}, ''));
+}
+async function answerNoOvertime(){
+  const before = stateSnapshot(), st = state.settings;
+  if (st.overtimeDay !== todayKey()){ st.overtimeDay = todayKey(); st.overtimeDayHours = 0; }
+  if (!await saveUndoableSettings(before, 'overtime')) return;
+  otAsk.yes = false; toast('Noted: no overtime today'); render();
+}
+async function setOvertimeOff(off){
+  const before = stateSnapshot();
+  state.settings.overtimeOff = off;
+  if (!await saveUndoableSettings(before, 'overtime')) return;
+  toast(off ? 'You can still log overtime in Money' : 'Spoon Bank will ask after each check-in'); render();
+}
+async function logOvertime(where){
+  const error = $('#otError'), hours = Number(moneyDraft.otHours), st = state.settings;
+  const say = m => { if (error) error.textContent = m; };
+  if (!Number.isFinite(hours) || hours <= 0 || hours > 24) return say('Enter the overtime hours, between 0.5 and 24.');
+  let rate = Runway.num(st.overtimeRate);
+  if (!(rate > 0)){
+    rate = Number(moneyDraft.otRateAsk);
+    if (!Number.isFinite(rate) || rate <= 0) return say('Enter what you’re paid per overtime hour.');
+  }
+  const before = stateSnapshot(), t = todayKey(), month = Runway.monthOf(t);
+  const pay = Math.round(hours * rate);
+  st.overtimeRate = rate;
+  if (st.overtimeMonth !== month){ st.overtimeMonth = month; st.overtimeTotal = 0; }
+  st.overtimeTotal = Runway.num(st.overtimeTotal) + pay;
+  st.overtimeDayHours = Math.min(24, (st.overtimeDay === t ? Runway.num(st.overtimeDayHours) : 0) + hours);
+  st.overtimeDay = t;
+  if (!await saveUndoableSettings(before, 'overtime')) return;
+  delete moneyDraft.otHours; delete moneyDraft.otRateAsk; otAsk.yes = false;
+  moneyDraft.adjust = String(pay);
+  toast('Added ' + npr(pay) + ' overtime pay. ' + (where === 'money' ? 'It’s filled in under the buffer if you want to save it.' : 'Open Money if you want to save it in your buffer.'));
+  await refresh();
 }
 function moneyDetails(){
   if (DEMO) return null;
@@ -1232,6 +1357,9 @@ function moneyDetails(){
     field('mGoal', 'goal', 'Monthly rent & bills (NPR)', 'Your buffer goal and fallback for the daily allowance.', '500', st.billsGoal),
     field('mBudget', 'budget', 'Daily spending allowance (NPR)', 'Leave empty or enter 0 to use monthly bills ÷ 30.', '10', st.dailyBudget || ''),
     field('mEarnLow', 'earnLow', 'What you earn on a bad week, per day (NPR)', 'Optional. Must be lower than your full-day earnings. It shows a range of hard days your buffer covers.', '100', st.dailyEarnLow || ''),
+    field('mLeave', 'leave', 'Paid leave days per month', 'Optional. Rest days up to this number each month are paid, so they don’t cut your wages. Leave empty if you’re paid only for days you work.', '1', st.paidLeaveDays || ''),
+    field('mLeaveUsed', 'leaveUsed', 'Paid leave already used this month', 'Starts again from 0 each month.', '1', Runway.leaveUsed(st, Runway.monthOf(todayKey())) || ''),
+    field('mOtRate', 'otRate', 'Overtime pay per hour (NPR)', 'Optional. Lets you log overtime hours and see the extra pay.', '10', st.overtimeRate || ''),
     field('mMed', 'med', 'Monthly medication (NPR)', 'Optional. Counted with your bills, not with the cost of a rest day.', '100', st.medication || ''),
     field('mTher', 'ther', 'Monthly therapy or treatment (NPR)', 'Optional. Counted with your bills.', '100', st.therapy || ''),
     field('mTrans', 'trans', 'Monthly transport for care (NPR)', 'Optional. Counted with your bills.', '100', st.transport || ''),
@@ -1256,8 +1384,17 @@ async function saveMoneySettings(){
   st.medication = amount('med', st.medication);
   st.therapy = amount('ther', st.therapy);
   st.transport = amount('trans', st.transport);
+  st.paidLeaveDays = Math.min(31, Math.floor(amount('leave', st.paidLeaveDays)));
+  if ('leaveUsed' in moneyDraft){
+    const month = Runway.monthOf(todayKey());
+    if (st.leaveMonth !== month){ st.leaveMonth = month; st.leaveDates = []; }
+    st.leaveUsed = Math.min(31, Math.floor(amount('leaveUsed', 0)));
+    if (st.leaveDates.length > st.leaveUsed) st.leaveDates = st.leaveDates.slice(0, st.leaveUsed);
+  }
+  st.overtimeRate = amount('otRate', st.overtimeRate);
   if (!await saveUndoableSettings(before, 'money settings')) return;
   delete moneyDraft.earn; delete moneyDraft.goal; delete moneyDraft.budget; delete moneyDraft.earnLow; delete moneyDraft.med; delete moneyDraft.ther; delete moneyDraft.trans;
+  delete moneyDraft.leave; delete moneyDraft.leaveUsed; delete moneyDraft.otRate;
   toast('Money settings saved'); await refresh();
 }
 function renderMoney(){
@@ -1266,7 +1403,7 @@ function renderMoney(){
     h('p',{class:'lede'}, 'Your daily spending plan and savings buffer, together in one place.')));
   return [head, sampleBanner(),
     DEMO ? h('p',{class:'banner'}, 'In Maya’s demo you can look around Money, but amounts can’t be changed.') : null,
-    spendPrompt(), budgetCard(), bufferCard(derived.plan), moneyDetails()];
+    spendPrompt(), budgetCard(), payCard(), bufferCard(derived.plan), moneyDetails()];
 }
 
 function render(){

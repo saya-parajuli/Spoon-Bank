@@ -106,6 +106,10 @@ With `DJANGO_DEBUG=true` you can open these in the browser to explore them.
 
 Money is the fourth tab, after Week plan, and holds the hard-day savings buffer (add or take any amount, with undo) and money details (pay per work day, monthly rent and bills, daily spending allowance). Expenses is the fifth tab. The Week plan shows a one-line buffer summary that links to Money. In Maya's demo, Money can be viewed but not changed. All money amounts stay encrypted in the browser.
 
+### Paid leave and overtime
+
+A daily-wage worker loses a day's pay on every rest day, so by default each planned rest day costs one day of earnings from the buffer. If a job gives paid leave, set **Paid leave days per month** under Your money details: the earliest planned rest days each month are then marked "Paid leave covers it" and cost nothing, and spare leave days lower the buffer the week needs. **I'm on paid leave today** records today as leave (and as a rest day) so it is never counted twice. The used count starts again at 0 each month. If **Overtime pay per hour** is set, **Add overtime pay** turns today's overtime hours into rupees, keeps a total for the month, and fills that amount into the buffer's "Amount to add" so the person can choose to save it. These fields are encrypted in the money box with everything else. The logic is in `frontend/js/runway.js` (`applyLeave`) and tested in `frontend/tests/runway.test.js` and `money.test.js`.
+
 ## Sleep tracking
 
 The Check-in screen has an optional **Sleep** section. Sleep tracking is on by default; missing details are neutral. Before today's check-in, short sleep can lower today's estimate using general rules. The short-sleep adjustment covers last night; the small sleep-debt adjustment uses only the two nights before last night, so a short night is not counted twice. The adjustments are capped, shown next to the meter, and do not change a check-in the person has already reported. Future-day estimates use neutral sleep values. This is a pattern guide, not medical advice. Medication entry and forecast adjustments are deferred in the app; the DayLog/API fields remain available for later work.
