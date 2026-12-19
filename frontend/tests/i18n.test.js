@@ -91,6 +91,28 @@ const MESSAGES = [
   'You can dismiss them for the day.', "Some ideas, ignore any that don't fit", 'Do the smallest important task only.',
   'Move a commitment if you can.', 'Eat, drink water, or rest if that suits you.', 'Ask someone for help with one thing.',
   'Consider spending less today if that feels useful.', 'Dismiss for today',
+  'Track sleep', "Optional. Sleep details help estimate today's energy; missing details stay neutral.",
+  'Track medication', 'Optional. Medication tracking is sensitive and off by default; you can turn it off any time.',
+  'Sleep and medication', 'Optional. Missing details mean no adjustment; this is a guide, not medical advice.',
+  'Quick sleep amounts', 'Under 5h', '5–6h', '7–8h', '9h+',
+  'How many hours did you sleep last night?', 'Sleep quality (optional)', 'Sleep quality',
+  'Medication today (optional)', 'Medication today',
+  'All taken', 'Some', 'Not taken', "Doesn't apply", 'Save sleep and medication',
+  'Clear today’s sleep and medication log', 'Sleep and medication saved', 'Sleep and medication log cleared',
+  'Today’s estimate · 6/10 spoons', 'Unadjusted estimate: 7 /10 spoons',
+  'Sleep: −1.2 spoons', 'Sleep debt: −0.5 spoons', 'Medication today: −0.8 spoons',
+  'Medication yesterday: −0.3 spoons', 'Total adjustment: −2.8 spoons',
+  'The total adjustment was capped at 3.0 spoons.',
+  'You slept about 5.5 hours last night, which can mean fewer spoons.',
+  'No check-in yet. Your reported check-in will replace this estimate.',
+  'The meter starts at a neutral 5 of 10 until you have check-ins.',
+  'No sleep or medication details yet; no adjustment applied.',
+  'Your reported check-in is shown; sleep and medication factors are not added again.',
+  'No penalty was applied to the logged details.',
+  'Recent short sleep adds a small adjustment.',
+  'You logged medication as partly or fully not taken today.',
+  "Yesterday's medication record adds a smaller adjustment.",
+  'These sleep and medication effects are general rules, not yet your own pattern.',
   'Did the pattern suggestions fit how your days went?',
 ];
 
@@ -111,6 +133,12 @@ test('numbers, days and amounts carry over correctly', () => {
   assert.strictEqual(I18N.t('Hard-day savings buffer: NPR 2,000 · covers 2 to 5 hard days'), 'कठिन दिनको बचत कोष: रु. 2,000 · 2 देखि 5 कठिन दिन धान्छ');
   assert.strictEqual(I18N.t('Covers 2 to 5 hard days at NPR 1,000 to NPR 2,000/day'), 'दैनिक रु. 1,000 देखि रु. 2,000 का दरले 2 देखि 5 कठिन दिन धान्छ');
   assert.strictEqual(I18N.t('Covers about 30 days of essentials (bills, medication, therapy, transport)'), 'अत्यावश्यक खर्च (बिल, औषधि, थेरापी, यातायात) करिब 30 दिन धान्छ');
+  assert.strictEqual(I18N.t('Today’s estimate · 6/10 spoons'), 'आजको अनुमान · १० मध्ये 6 चम्चा');
+  assert.strictEqual(I18N.t('Sleep: −1.2 spoons'), 'निद्रा: −1.2 चम्चा');
+  assert.strictEqual(I18N.t('You slept about 5.5 hours last night, which can mean fewer spoons.'),
+    'हिजो राति तपाईं करिब 5.5 घण्टा सुत्नुभयो, जसले चम्चा कम हुन सक्छ।');
+  assert.strictEqual(I18N.t('These sleep and medication effects are general rules, not yet your own pattern.'),
+    'निद्रा र औषधिका यी असर सामान्य नियम हुन्, तपाईंको आफ्नै ढाँचा अझै होइनन्।');
 });
 
 test('English mode leaves text untouched', () => {

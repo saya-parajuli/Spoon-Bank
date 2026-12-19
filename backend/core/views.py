@@ -1,5 +1,6 @@
 """The Spoon Bank API. Every endpoint needs a signed-in user and only sees that user's data."""
 from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.db import transaction
 from django.utils import timezone
@@ -15,11 +16,12 @@ from ml.planner import plan, trailing_strong_run
 
 from accounts.views import clean_email
 
-from .models import CheckIn, Feedback, get_profile, wipe_plaintext_money
+from .models import CheckIn, DayLog, Feedback, get_profile, wipe_plaintext_money
 from .parsing import parse_checkin
-from .sample import maya_checkins
+from .sample import maya_checkins, maya_daylogs
 
 TYPES = {"work", "light", "rest"}
+DAYLOG_MEDS = {value for value, _ in DayLog.MEDS}
 # Fits 60 itemised expenses with 40-character notes, 30 daily totals, runway fields, and AES-GCM/base64 overhead.
 MAX_MONEY_BOX_CHARS = 20_000
 
@@ -59,6 +61,7 @@ def settings_json(p, today=None):
             "overrides": p.overrides or {}, "sample": p.is_sample,
             "showGentleSuggestions": p.show_gentle_suggestions,
             "gentleSuggestionsDismissed": p.gentle_suggestions_dismissed.isoformat() if p.gentle_suggestions_dismissed else None,
+            "trackSleep": p.track_sleep, "trackMeds": p.track_meds,
             "feedbackGiven": Feedback.objects.filter(user=p.user).count(),
             "updatedAt": int(p.updated_at.timestamp() * 1000) if p.updated_at else 0}
     # Old readable values go back to their owner only, so the browser can encrypt them.
@@ -96,6 +99,12 @@ def settings_view(request):
                 p.show_gentle_suggestions = d["showGentleSuggestions"]
             else:
                 errors["showGentleSuggestions"] = "Must be true or false."
+        for key, attr in (("trackSleep", "track_sleep"), ("trackMeds", "track_meds")):
+            if key in d:
+                if isinstance(d[key], bool):
+                    setattr(p, attr, d[key])
+                else:
+                    errors[key] = "Must be true or false."
         if "gentleSuggestionsDismissed" in d:
             raw_dismissed = d["gentleSuggestionsDismissed"]
             if raw_dismissed in (None, ""):
@@ -132,9 +141,11 @@ def checkins(request):
     if request.method == "DELETE":  # clear everything and start fresh
         with transaction.atomic():
             qs.delete()
+            DayLog.objects.filter(user=request.user).delete()
             p = get_profile(request.user)
             p.overrides, p.is_sample, p.money_box = {}, False, ""
             p.show_gentle_suggestions, p.gentle_suggestions_dismissed = False, None
+            p.track_sleep, p.track_meds = True, False
             wipe_plaintext_money(p, save=False)
             p.save()
         return Response({"checkins": [], "settings": settings_json(p)})
@@ -164,6 +175,89 @@ def checkin_detail(request, day):
     vals["source"] = "voice" if request.data.get("source") == "voice" else "tap"
     c, _ = CheckIn.objects.update_or_create(user=request.user, date=d, defaults=vals)
     return Response(checkin_json(c))
+
+
+def daylog_json(log):
+    return {
+        "date": log.date.isoformat(),
+        "sleep_hours": float(log.sleep_hours) if log.sleep_hours is not None else None,
+        "sleep_quality": log.sleep_quality,
+        "meds": log.meds,
+    }
+
+
+@api_view(["GET"])
+def daylogs(request):
+    logs = DayLog.objects.filter(user=request.user)
+    return Response({"daylogs": [daylog_json(log) for log in logs]})
+
+
+@api_view(["PUT", "DELETE"])
+def daylog_detail(request, day):
+    d = _parse_day(day)
+    if not d or d > _today(request):
+        return Response({"error": "Use a date like 2026-12-14, not in the future."}, status=400)
+    if request.method == "DELETE":
+        DayLog.objects.filter(user=request.user, date=d).delete()
+        return Response(status=204)
+    data = request.data
+    if not isinstance(data, dict):
+        return Response({"error": "Provide sleep_hours, sleep_quality or meds."}, status=400)
+
+    fields = {}
+    if "sleep_hours" in data:
+        raw = data["sleep_hours"]
+        if raw in (None, ""):
+            fields["sleep_hours"] = None
+        else:
+            try:
+                if isinstance(raw, bool):
+                    raise InvalidOperation
+                hours = Decimal(str(raw))
+                if not hours.is_finite():
+                    raise InvalidOperation
+                hours = hours.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                if not Decimal("0") <= hours <= Decimal("14"):
+                    raise InvalidOperation
+                fields["sleep_hours"] = hours
+            except (InvalidOperation, ValueError, TypeError):
+                return Response({"error": "sleep_hours must be a number from 0 to 14."}, status=400)
+    if "sleep_quality" in data:
+        raw = data["sleep_quality"]
+        if raw in (None, ""):
+            fields["sleep_quality"] = None
+        else:
+            try:
+                if isinstance(raw, bool):
+                    raise ValueError
+                quality = Decimal(str(raw))
+                if not quality.is_finite() or quality != quality.to_integral_value():
+                    raise ValueError
+                quality = int(quality)
+                if quality not in (1, 2, 3):
+                    raise ValueError
+                fields["sleep_quality"] = quality
+            except (InvalidOperation, ValueError, TypeError):
+                return Response({"error": "sleep_quality must be 1 (low), 2 (medium) or 3 (high)."}, status=400)
+    if "meds" in data:
+        raw = data["meds"]
+        if raw in (None, ""):
+            fields["meds"] = None
+        elif isinstance(raw, str) and raw in DAYLOG_MEDS:
+            fields["meds"] = raw
+        else:
+            return Response({"error": "meds must be all, some, none or na."}, status=400)
+    if not fields:
+        return Response({"error": "Provide sleep_hours, sleep_quality or meds."}, status=400)
+
+    log, _ = DayLog.objects.get_or_create(user=request.user, date=d)
+    for key, value in fields.items():
+        setattr(log, key, value)
+    if all(getattr(log, key) is None for key in ("sleep_hours", "sleep_quality", "meds")):
+        log.delete()
+        return Response({"date": d.isoformat(), "sleep_hours": None, "sleep_quality": None, "meds": None})
+    log.save()
+    return Response(daylog_json(log))
 
 
 class DemoThrottle(SimpleRateThrottle):
@@ -201,13 +295,34 @@ def demo_view(request):
     overrides = {k: v for k, v in ov.items() if _parse_day(k) and k >= today.isoformat() and v in TYPES}
 
     history = {r["date"]: C.spoons_of(r["energy"], r["pain"], r["focus"]) for r in rows}
-    fc3 = forecast(history, today, 3)
-    fc7 = forecast(history, today, C.HORIZON)
+    daylogs = maya_daylogs(today)
+    if isinstance(d.get("daylog"), dict):
+        demo_log = daylogs.get(today, {"date": today.isoformat(), "sleep_hours": None, "sleep_quality": None, "meds": None})
+        for key, low, high in (("sleep_hours", 0, 14), ("sleep_quality", 1, 3)):
+            if key in d["daylog"]:
+                try:
+                    raw = d["daylog"][key]
+                    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+                        continue
+                    value = float(raw)
+                    if low <= value <= high and (key != "sleep_quality" or value.is_integer()):
+                        demo_log[key] = value if key == "sleep_hours" else int(value)
+                except (TypeError, ValueError):
+                    pass
+        meds = d["daylog"].get("meds")
+        if isinstance(meds, str) and meds in DAYLOG_MEDS:
+            demo_log["meds"] = meds
+        daylogs[today] = demo_log
+    daylog_map = {day: item for day, item in daylogs.items()}
+    fc3 = forecast(history, today, 3, daylog_map, track_sleep=True, track_meds=True)
+    fc7 = forecast(history, today, C.HORIZON, daylog_map, track_sleep=True, track_meds=True)
     checkins = [{"date": r["date"].isoformat(), "energy": r["energy"], "pain": r["pain"], "focus": r["focus"],
                  "source": r["source"], "spoons": history[r["date"]], "at": 0} for r in rows]
     settings = {"name": "Maya", "email": "", "dailyEarn": 2000, "billsGoal": 12000, "buffer": buffer,
-                "overrides": overrides, "sample": True, "feedbackGiven": 0, "updatedAt": 0}
+                "overrides": overrides, "sample": True, "feedbackGiven": 0, "updatedAt": 0,
+                "trackSleep": True, "trackMeds": True}
     return Response({"checkins": checkins, "settings": settings, "forecast": fc3,
+                     "daylogs": list(daylogs.values()),
                      "plan": plan(fc7["days"], overrides, trailing_strong_run(history, fc7["days"]))})
 
 
@@ -217,13 +332,24 @@ def forecast_view(request):
         days = int(request.query_params.get("days", 3))
     except ValueError:
         days = 3
-    return Response(forecast(_history(request.user), _today(request), days))
+    profile = get_profile(request.user)
+    logs = {
+        item.date: {"sleep_hours": item.sleep_hours, "sleep_quality": item.sleep_quality, "meds": item.meds}
+        for item in DayLog.objects.filter(user=request.user)
+    }
+    return Response(forecast(_history(request.user), _today(request), days, logs,
+                             profile.track_sleep, profile.track_meds))
 
 
 @api_view(["GET"])
 def plan_view(request):
     history = _history(request.user)
-    fc = forecast(history, _today(request), C.HORIZON)
+    profile = get_profile(request.user)
+    logs = {
+        item.date: {"sleep_hours": item.sleep_hours, "sleep_quality": item.sleep_quality, "meds": item.meds}
+        for item in DayLog.objects.filter(user=request.user)
+    }
+    fc = forecast(history, _today(request), C.HORIZON, logs, profile.track_sleep, profile.track_meds)
     result = plan(fc["days"], get_profile(request.user).overrides, trailing_strong_run(history, fc["days"]))
     return Response({"plan": result, "forecast": {k: v for k, v in fc.items() if k != "days"}})
 

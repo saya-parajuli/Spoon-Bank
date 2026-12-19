@@ -18,6 +18,17 @@ QUANTILES = (0.1, 0.5, 0.9)       # lower bound, best guess, upper bound (an 80%
 HIGH_CONFIDENCE_WIDTH = 3.5       # 80% range narrower than this (in spoons) = high confidence
 MEDIUM_CONFIDENCE_WIDTH = 5.5     # narrower than this = medium, otherwise uncertain
 
+# General sleep and medication rules for today's estimate; these are not personal effects.
+SLEEP_TARGET_HOURS = 7.5
+SLEEP_SPOONS_PER_HOUR_SHORT = 0.35
+SLEEP_SHORT_PENALTY_CAP = 1.5
+SLEEP_DEBT_DAYS = 2                 # previous nights only; last night has its own short-sleep penalty
+SLEEP_DEBT_SPOONS_PER_HOUR = 0.15
+SLEEP_DEBT_PENALTY_CAP = 0.75
+MEDS_NONE_TODAY_PENALTY = 0.8
+MEDS_NONE_YESTERDAY_PENALTY = 0.3
+MAX_SLEEP_MEDS_ADJUSTMENT = 3.0
+
 # Planner: how much each kind of day is worth, depending on how the day turns out.
 # Working on a day that turns out low is costly (missed deadline, lost client);
 # resting on a low day helps recovery. The optimizer picks the week with the best total.
@@ -51,4 +62,13 @@ def client_config():
         "highAt": HIGH_AT,
         "mediumAt": MEDIUM_AT,
         "maxWorkDaysInARow": MAX_WORK_DAYS_IN_A_ROW,
+        "sleepTargetHours": SLEEP_TARGET_HOURS,
+        "sleepSpoonsPerHourShort": SLEEP_SPOONS_PER_HOUR_SHORT,
+        "sleepShortPenaltyCap": SLEEP_SHORT_PENALTY_CAP,
+        "sleepDebtDays": SLEEP_DEBT_DAYS,
+        "sleepDebtSpoonsPerHour": SLEEP_DEBT_SPOONS_PER_HOUR,
+        "sleepDebtPenaltyCap": SLEEP_DEBT_PENALTY_CAP,
+        "medsNoneTodayPenalty": MEDS_NONE_TODAY_PENALTY,
+        "medsNoneYesterdayPenalty": MEDS_NONE_YESTERDAY_PENALTY,
+        "maxSleepMedsAdjustment": MAX_SLEEP_MEDS_ADJUSTMENT,
     }

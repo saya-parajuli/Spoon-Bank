@@ -60,6 +60,10 @@
   </fieldset>
   <div class="row" style="margin-bottom:14px"><span class="sync" id="who" hidden></span><button class="btn small" id="signOut" hidden>Sign out</button></div>
   <div class="field"><label for="sName">Your name</label><input id="sName" maxlength="40" autocomplete="given-name"></div>
+  <label class="check"><input type="checkbox" id="trackSleep"> Track sleep</label>
+  <p class="fieldhint">Optional. Sleep details help estimate today's energy; missing details stay neutral.</p>
+  <label class="check"><input type="checkbox" id="trackMeds"> Track medication</label>
+  <p class="fieldhint">Optional. Medication tracking is sensitive and off by default; you can turn it off any time.</p>
   <label class="check"><input type="checkbox" id="showGentleSuggestions"> Show gentle suggestions on low-energy days</label>
   <p class="fieldhint">Optional everyday ideas, not a diagnosis or medical advice. You can dismiss them for the day.</p>
   <div class="field" id="emailField" hidden><label for="sEmail">Email for password reset</label><input id="sEmail" type="email" autocomplete="email" maxlength="254"><small>Only used to send you a link if you forget your password.</small></div>
@@ -126,6 +130,7 @@
 <script src="js/spending.js"></script>
 <script src="js/gentle-suggestions.js"></script>
 <script src="js/runway.js"></script>
+<script src="js/sleep-meds.js"></script>
 <script src="js/app.js"></script>
 <script src="js/speak.js"></script>
 

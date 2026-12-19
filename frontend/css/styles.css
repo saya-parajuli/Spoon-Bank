@@ -149,6 +149,7 @@ textarea:focus{border-color:var(--brand)}
 /* ---------- today card (the one bold element) ---------- */
 .today{background:var(--brand);color:var(--brand-ink);border-color:var(--brand);text-align:center;box-shadow:none}
 .today h2{margin:0 0 6px;font-size:1.25rem}
+.today .meter-note{color:var(--brand-ink)}
 .spoons{display:flex;justify-content:center;gap:5px;margin:8px 0 12px;flex-wrap:wrap}
 .spoons svg{width:17px;height:44px}
 .today .big{font-family:var(--font-head);font-size:1.4rem;font-weight:800;margin:0}
@@ -220,6 +221,14 @@ textarea:focus{border-color:var(--brand)}
 .empty{text-align:center;padding:44px 20px}
 .empty p{color:var(--ink-soft);max-width:48ch;margin:8px auto 18px}
 .empty .hand{font-family:var(--font-head);font-weight:800;font-size:1.3rem;color:var(--ink)}
+.daylog-card{margin-top:16px}
+.daylog-hint,.meter-note{margin:0 0 10px;color:var(--ink-soft);font-size:.92rem}
+.sleep-quick{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.sleep-quick .btn{min-height:44px}
+.sleep-quick .selected{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+.meter-factors{margin-top:10px;font-size:.9rem}
+.meter-factors p{margin:6px 0}
+.meter-factors ul{margin:4px 0;padding-left:20px}
 
 /* ---------- dialogs and forms ---------- */
 dialog{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);color:var(--ink);padding:26px;width:min(480px,92vw);box-shadow:0 20px 60px rgba(20,10,50,.25)}

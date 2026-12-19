@@ -25,6 +25,8 @@ class Profile(models.Model):
     overrides = models.JSONField(default=dict, blank=True)  # {"2026-12-14": "rest", ...}
     show_gentle_suggestions = models.BooleanField(default=False)
     gentle_suggestions_dismissed = models.DateField(null=True, blank=True)
+    track_sleep = models.BooleanField(default=True)
+    track_meds = models.BooleanField(default=False)
     is_sample = models.BooleanField(default=False)  # data is Maya's demo weeks
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -56,6 +58,25 @@ class CheckIn(models.Model):
 
     def __str__(self):
         return f"{self.user} {self.date}: {self.spoons}/10"
+
+
+class DayLog(models.Model):
+    """A person's optional sleep and medication record for one waking day."""
+
+    MEDS = [("all", "All taken"), ("some", "Some"), ("none", "None"), ("na", "Doesn't apply")]
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="daylogs")
+    date = models.DateField()
+    sleep_hours = models.DecimalField(
+        max_digits=4, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(14)],
+    )
+    sleep_quality = models.PositiveSmallIntegerField(null=True, blank=True, validators=LEVEL)
+    meds = models.CharField(max_length=4, choices=MEDS, null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "date"], name="one_daylog_per_day")]
+        ordering = ["date"]
 
 
 def get_profile(user):
