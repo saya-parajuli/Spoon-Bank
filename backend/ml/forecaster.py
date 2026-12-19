@@ -100,7 +100,7 @@ def sleep_meds_factors(daylogs, day, track_sleep=True, track_meds=False):
             )
         debt_hours = sum(
             max(0.0, C.SLEEP_TARGET_HOURS - logged)
-            for offset in range(C.SLEEP_DEBT_DAYS)
+            for offset in range(1, C.SLEEP_DEBT_DAYS + 1)
             if (logged := sleep_hours(log_for(day - timedelta(days=offset)))) is not None
         )
         debt_penalty = min(debt_hours * C.SLEEP_DEBT_SPOONS_PER_HOUR, C.SLEEP_DEBT_PENALTY_CAP)
@@ -140,23 +140,18 @@ def _sleep_meds_reasons(daylogs, day, factors, track_sleep, track_meds):
             hours = None
         if hours is not None and hours < C.SLEEP_TARGET_HOURS:
             shown = f"{hours:g}"
-            reasons.append(
-                f"You slept about {shown} hours last night, which can mean fewer spoons "
-                "(a general guess, not yet your own pattern)."
-            )
+            reasons.append(f"You slept about {shown} hours last night, which can mean fewer spoons.")
         if factors["sleepDebt"] < 0:
-            reasons.append("Recent short sleep adds a small general-rule adjustment; it is not yet your own pattern.")
+            reasons.append("Recent short sleep adds a small adjustment.")
     if track_meds:
         status = _daylog_value(today_log, "meds")
         if status in ("some", "none"):
-            reasons.append(
-                "You logged medication as partly or fully not taken today; this general rule is not medical advice."
-            )
+            reasons.append("You logged medication as partly or fully not taken today.")
         yesterday_status = _daylog_value(yesterday_log, "meds")
         if yesterday_status in ("some", "none"):
-            reasons.append("Yesterday's medication record adds a smaller general-rule adjustment.")
+            reasons.append("Yesterday's medication record adds a smaller adjustment.")
     if factors["total"] < 0:
-        reasons.append("These are general rules, not yet your own pattern.")
+        reasons.append("These sleep and medication effects are general rules, not yet your own pattern.")
     return reasons
 
 

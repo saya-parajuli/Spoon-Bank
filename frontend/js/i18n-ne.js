@@ -571,10 +571,10 @@ Object.assign(window.NE, {
  "No sleep or medication details yet; no adjustment applied.": "निद्रा वा औषधिको विवरण छैन; कुनै समायोजन गरिएको छैन।",
  "Your reported check-in is shown; sleep and medication factors are not added again.": "तपाईंको चेक-इन देखाइएको छ; निद्रा र औषधिको असर फेरि जोडिएको छैन।",
  "No penalty was applied to the logged details.": "दर्ता गरिएको विवरणमा कुनै कटौती लागू गरिएको छैन।",
- "Recent short sleep adds a small general-rule adjustment; it is not yet your own pattern.": "हालैको कम निद्राले सामान्य नियमअनुसार सानो समायोजन गर्छ; यो अझै तपाईंको आफ्नै ढाँचा होइन।",
- "You logged medication as partly or fully not taken today; this general rule is not medical advice.": "आज औषधि केही वा सबै नलिएको विवरण छ; यो सामान्य नियम हो, स्वास्थ्य सल्लाह होइन।",
- "Yesterday's medication record adds a smaller general-rule adjustment.": "हिजोको औषधि विवरणले सामान्य नियमअनुसार अझ सानो समायोजन गर्छ।",
- "These are general rules, not yet your own pattern.": "यी सामान्य नियम हुन्, तपाईंको आफ्नै ढाँचा होइनन्।"
+ "Recent short sleep adds a small adjustment.": "हालैको कम निद्राले सानो समायोजन गर्छ।",
+ "You logged medication as partly or fully not taken today.": "आज औषधि केही वा सबै नलिएको विवरण छ।",
+ "Yesterday's medication record adds a smaller adjustment.": "हिजोको औषधि विवरणले अझ सानो समायोजन गर्छ।",
+ "These sleep and medication effects are general rules, not yet your own pattern.": "निद्रा र औषधिका यी असर सामान्य नियम हुन्, तपाईंको आफ्नै ढाँचा अझै होइनन्।"
 });
 window.NE_PATTERNS.push(
   [new RegExp("^Today’s estimate · (\\d+)/10 spoons$"), "आजको अनुमान · १० मध्ये $1 चम्चा"],
@@ -585,5 +585,5 @@ window.NE_PATTERNS.push(
   [new RegExp("^Medication yesterday: ([+−])([\\d.]+) spoons$"), "हिजोको औषधि: $1$2 चम्चा"],
   [new RegExp("^Total adjustment: ([+−])([\\d.]+) spoons$"), "जम्मा समायोजन: $1$2 चम्चा"],
   [new RegExp("^The total adjustment was capped at ([\\d.]+) spoons\\.$"), "जम्मा समायोजन $1 चम्चामा सीमित गरिएको थियो।"],
-  [new RegExp("^You slept about ([\\d.]+) hours last night, which can mean fewer spoons \\(a general guess, not yet your own pattern\\)\\.$"), "हिजो राति तपाईं करिब $1 घण्टा सुत्नुभयो, जसले चम्चा कम हुन सक्छ (सामान्य अनुमान, तपाईंको आफ्नै ढाँचा होइन)।"]
+  [new RegExp("^You slept about ([\\d.]+) hours last night, which can mean fewer spoons\\.$"), "हिजो राति तपाईं करिब $1 घण्टा सुत्नुभयो, जसले चम्चा कम हुन सक्छ।"]
 );

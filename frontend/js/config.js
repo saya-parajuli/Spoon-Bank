@@ -27,7 +27,7 @@ window.CONFIG = {
   sleepTargetHours: 7.5,
   sleepSpoonsPerHourShort: 0.35,
   sleepShortPenaltyCap: 1.5,
-  sleepDebtDays: 3,
+  sleepDebtDays: 2, // previous nights only; last night has its own short-sleep penalty
   sleepDebtSpoonsPerHour: 0.15,
   sleepDebtPenaltyCap: 0.75,
   medsNoneTodayPenalty: 0.8,

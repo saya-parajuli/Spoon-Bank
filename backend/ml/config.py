@@ -22,7 +22,7 @@ MEDIUM_CONFIDENCE_WIDTH = 5.5     # narrower than this = medium, otherwise uncer
 SLEEP_TARGET_HOURS = 7.5
 SLEEP_SPOONS_PER_HOUR_SHORT = 0.35
 SLEEP_SHORT_PENALTY_CAP = 1.5
-SLEEP_DEBT_DAYS = 3
+SLEEP_DEBT_DAYS = 2                 # previous nights only; last night has its own short-sleep penalty
 SLEEP_DEBT_SPOONS_PER_HOUR = 0.15
 SLEEP_DEBT_PENALTY_CAP = 0.75
 MEDS_NONE_TODAY_PENALTY = 0.8

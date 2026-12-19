@@ -149,6 +149,7 @@ textarea:focus{border-color:var(--brand)}
 /* ---------- today card (the one bold element) ---------- */
 .today{background:var(--brand);color:var(--brand-ink);border-color:var(--brand);text-align:center;box-shadow:none}
 .today h2{margin:0 0 6px;font-size:1.25rem}
+.today .meter-note{color:var(--brand-ink)}
 .spoons{display:flex;justify-content:center;gap:5px;margin:8px 0 12px;flex-wrap:wrap}
 .spoons svg{width:17px;height:44px}
 .today .big{font-family:var(--font-head);font-size:1.4rem;font-weight:800;margin:0}

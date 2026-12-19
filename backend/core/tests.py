@@ -253,6 +253,23 @@ class DayLogApiTests(ApiTestCase):
 
 
 class SleepMedicationForecastTests(TestCase):
+    def test_last_night_is_excluded_from_the_two_night_sleep_debt_adjustment(self):
+        from ml.forecaster import sleep_meds_factors
+
+        today = timezone.localdate()
+        logs = {
+            today: {"sleep_hours": 4.5},
+            today - timedelta(days=1): {"sleep_hours": 7.5},
+            today - timedelta(days=2): {"sleep_hours": 7.5},
+        }
+        factors = sleep_meds_factors(logs, today, track_sleep=True, track_meds=False)
+        self.assertEqual(factors["sleep"], -1.05)
+        self.assertEqual(factors["sleepDebt"], 0)
+
+        logs[today - timedelta(days=1)]["sleep_hours"] = 6.5
+        factors = sleep_meds_factors(logs, today, track_sleep=True, track_meds=False)
+        self.assertEqual(factors["sleepDebt"], -0.15)
+
     def test_missing_data_is_neutral_and_total_adjustment_is_capped(self):
         from ml.forecaster import sleep_meds_factors
 
@@ -297,6 +314,14 @@ class SleepMedicationForecastTests(TestCase):
             self.assertEqual(low[1]["spoons"], good[1]["spoons"])
             self.assertIn("factors", low[0])
             self.assertTrue(any("slept about 4 hours" in reason for reason in low[0]["reasons"]))
+            self.assertEqual(
+                low[0]["reasons"][-1],
+                "These sleep and medication effects are general rules, not yet your own pattern.",
+            )
+            self.assertEqual(
+                sum("not yet your own pattern" in reason for reason in low[0]["reasons"]),
+                1,
+            )
             checked = forecaster.forecast(
                 {**history, today: 4}, today, 1, short, True, True
             )["days"][0]

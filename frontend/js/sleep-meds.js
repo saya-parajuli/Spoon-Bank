@@ -26,19 +26,19 @@
     if (trackSleep){
       const hours = hoursOf(todayLog);
       if (hours != null && hours < c.sleepTargetHours){
-        out.push('You slept about ' + hours + ' hours last night, which can mean fewer spoons (a general guess, not yet your own pattern).');
+        out.push('You slept about ' + hours + ' hours last night, which can mean fewer spoons.');
       }
-      if (factors.sleepDebt < 0) out.push('Recent short sleep adds a small general-rule adjustment; it is not yet your own pattern.');
+      if (factors.sleepDebt < 0) out.push('Recent short sleep adds a small adjustment.');
     }
     if (trackMeds){
       if (['some','none'].includes(valueOf(todayLog, 'meds'))){
-        out.push('You logged medication as partly or fully not taken today; this general rule is not medical advice.');
+        out.push('You logged medication as partly or fully not taken today.');
       }
       if (['some','none'].includes(valueOf(yesterdayLog, 'meds'))){
-        out.push("Yesterday's medication record adds a smaller general-rule adjustment.");
+        out.push("Yesterday's medication record adds a smaller adjustment.");
       }
     }
-    if (factors.total < 0) out.push('These are general rules, not yet your own pattern.');
+    if (factors.total < 0) out.push('These sleep and medication effects are general rules, not yet your own pattern.');
     return out;
   }
   function factors(daylogs, day, config, trackSleep, trackMeds){
@@ -49,7 +49,7 @@
       const hours = hoursOf(todayLog);
       if (hours != null) sleep = Math.min(Math.max(0, c.sleepTargetHours - hours) * c.sleepSpoonsPerHourShort, c.sleepShortPenaltyCap);
       let debtHours = 0;
-      for (let offset = 0; offset < c.sleepDebtDays; offset++){
+      for (let offset = 1; offset <= c.sleepDebtDays; offset++){
         const logged = hoursOf(logFor(daylogs, offsetDay(day, -offset)));
         if (logged != null) debtHours += Math.max(0, c.sleepTargetHours - logged);
       }

@@ -34,14 +34,29 @@ test('missing data is neutral and good sleep with all medication taken has no pe
 test('short sleep and partial or missed medication add today and yesterday adjustments', () => {
   const logs = {
     [today]: { sleep_hours: 5.5, meds: 'some' },
-    '2026-03-09': { sleep_hours: 7.5, meds: 'none' }
+    '2026-03-09': { sleep_hours: 7.5, meds: 'none' },
+    '2026-03-08': { sleep_hours: 6.5 }
   };
   const factors = SleepMeds.factors(logs, today, CONFIG, true, true);
   assert.equal(factors.sleep, -0.7);
-  assert.equal(factors.sleepDebt, -0.3);
+  assert.equal(factors.sleepDebt, -0.15);
   assert.equal(factors.medsToday, -0.4);
   assert.equal(factors.medsYesterday, -0.3);
-  assert.equal(factors.total, -1.7);
+  assert.equal(factors.total, -1.55);
+});
+
+test('last night is excluded from the two-night sleep-debt adjustment', () => {
+  const logs = {
+    [today]: { sleep_hours: 4.5 },
+    '2026-03-09': { sleep_hours: 7.5 },
+    '2026-03-08': { sleep_hours: 7.5 }
+  };
+  const factors = SleepMeds.factors(logs, today, CONFIG, true, false);
+  assert.equal(factors.sleep, -1.05);
+  assert.equal(factors.sleepDebt, 0);
+
+  logs['2026-03-09'].sleep_hours = 6.5;
+  assert.equal(SleepMeds.factors(logs, today, CONFIG, true, false).sleepDebt, -0.15);
 });
 
 test('adjustment is capped and tracking switches neutralize their own factors', () => {
@@ -57,7 +72,7 @@ test('adjustment is capped and tracking switches neutralize their own factors', 
   assert.equal(SleepMeds.factors(logs, today, CONFIG, true, false).medsToday, 0);
 });
 
-test('reasons use the general-rule language and respect the enabled trackers', () => {
+test('reasons use one general-rule caveat and respect the enabled trackers', () => {
   const logs = {
     [today]: { sleep_hours: 5, meds: 'none' },
     '2026-03-09': { meds: 'some' }
@@ -65,8 +80,9 @@ test('reasons use the general-rule language and respect the enabled trackers', (
   const factors = SleepMeds.factors(logs, today, CONFIG, true, true);
   const reasons = SleepMeds.reasons(logs, today, factors, CONFIG, true, true);
   assert.ok(reasons.some(reason => reason.includes('slept about 5 hours')));
-  assert.ok(reasons.some(reason => reason.includes('not yet your own pattern')));
-  assert.ok(reasons.some(reason => reason.includes('not medical advice')));
+  assert.equal(reasons.at(-1), 'These sleep and medication effects are general rules, not yet your own pattern.');
+  assert.equal(reasons.filter(reason => reason.includes('not yet your own pattern')).length, 1);
+  assert.ok(reasons.every(reason => !reason.includes('general guess')));
   const neutral = SleepMeds.factors(logs, today, CONFIG, false, false);
   assert.deepEqual(SleepMeds.reasons(logs, today, neutral, CONFIG, false, false), []);
 });
