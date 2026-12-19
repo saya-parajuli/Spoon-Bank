@@ -19,6 +19,7 @@ const KEEP = /Esc|Spoon Bank|NVDA|TalkBack|VoiceOver|Google|Claude|Anthropic|gra
 const stillEnglish = s => /[A-Za-z]{2,}/.test(s.replace(KEEP, ''));
 
 const MESSAGES = [
+  '🔊 Hear today’s plan', 'Done (D)',
   'Hands-free check-in', 'Spoon Bank asks out loud and listens for your answers. You can also answer with the keys 1, 2 and 3.',
   '🎙 Start hands-free check-in', 'Listening…', 'Waiting for your answer', 'Saving…', 'Answer', 'Low (1)', 'Medium (2)', 'High (3)',
   'Under 5h (1)', '5–6h (2)', '7–8h (3)', '9h+ (4)', 'Skip (S)', 'Yes, save (Y)', 'No, start again (N)', 'Repeat (R)', 'Stop (Esc)',

@@ -609,3 +609,9 @@ Object.assign(window.NE, {
  "Repeat (R)": "फेरि सुन्नुहोस् (R)", "Stop (Esc)": "रोक्नुहोस् (Esc)"
 });
 
+/* Hear today's plan, and the end of the hands-free check-in (added Dec 19) */
+Object.assign(window.NE, {
+ "🔊 Hear today’s plan": "🔊 आजको योजना सुन्नुहोस्",
+ "Done (D)": "सकियो (D)"
+});
+

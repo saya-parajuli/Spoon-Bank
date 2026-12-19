@@ -965,8 +965,11 @@ function handsFreeCard(){
   return h('section',{class:'card handsfree', 'aria-labelledby':'hfTitle'},
     h('h2',{id:'hfTitle'}, 'Hands-free check-in'),
     h('p',null, 'Spoon Bank asks out loud and listens for your answers. You can also answer with the keys 1, 2 and 3.'),
-    h('button',{class:'btn primary big', id:'handsFreeBtn', type:'button', 'data-fid':'handsfree',
-      onclick:() => { if (window.HandsFree) HandsFree.open(); }}, '🎙 Start hands-free check-in'));
+    h('div',{class:'row'},
+      h('button',{class:'btn primary big', id:'handsFreeBtn', type:'button', 'data-fid':'handsfree',
+        onclick:() => { if (window.HandsFree) HandsFree.open(); }}, '🎙 Start hands-free check-in'),
+      state.checkins[todayKey()] ? h('button',{class:'btn big', id:'hearPlanBtn', type:'button', 'data-fid':'hearplan',
+        onclick:() => { if (window.HandsFree) HandsFree.openPlan(); }}, '🔊 Hear today’s plan') : null));
 }
 function renderCheckin(){
   const t = todayKey(); const c = state.checkins[t];
@@ -2067,6 +2070,11 @@ window.SpoonBank = {
   saveSleepHours: hours => saveSleepHours(hours),
   checkedInToday: () => !!state.checkins[todayKey()],
   spoonsToday: () => { const c = state.checkins[todayKey()]; return c ? spoonsOf(c) : 0; },
+  // Whole rupees to set aside today (0 when money details aren't set), for the spoken plan.
+  saveToday(){
+    const t = todayKey(), d = derived.plan && (derived.plan.days || []).find(x => x.date === t);
+    return d && d.save > 0 ? Math.round(d.save) : 0;
+  },
   planToday(){
     const t = todayKey(), o = (state.settings.overrides || {})[t];
     if (o) return o;

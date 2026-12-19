@@ -49,6 +49,10 @@ window.VOICE_PHRASES = {
   "planWork":   { "en": "Today's plan is a work day.",       "ne": "आजको योजना: कामको दिन।" },
   "planLight":  { "en": "Today's plan is a light day.",      "ne": "आजको योजना: हल्का कामको दिन।" },
   "planRest":   { "en": "Today's plan is a rest day. Your buffer is there for this.", "ne": "आजको योजना: आरामको दिन। तपाईंको बचत कोष यस्तै दिनका लागि हो।" },
+  "setAside":   { "en": "Today you could set aside", "ne": "आज तपाईं यति रकम छुट्याउन सक्नुहुन्छ:" },
+  "afterHint":  { "en": "Say repeat to hear this again, or done to finish.",
+                  "ne": "फेरि सुन्न फेरि भन्नुहोस्, वा सक्न सकियो भन्नुहोस्।" },
+  "bye":        { "en": "Okay, finished.", "ne": "ठीक छ, सकियो।" },
   "stopped":    { "en": "Stopped. Nothing was saved.", "ne": "रोकियो। केही पनि सेभ भएन।" },
   "saveFailed": { "en": "Sorry, that didn't save. Please try again.", "ne": "माफ गर्नुहोस्, सेभ भएन। फेरि प्रयास गर्नुहोस्।" }
 };

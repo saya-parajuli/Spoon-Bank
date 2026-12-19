@@ -54,8 +54,16 @@ test('every phrase has English, Nepali, and an up-to-date Nepali recording', () 
 test('the conversation only uses phrases that exist', () => {
   const code = fs.readFileSync(path.join(__dirname, '..', 'js', 'voice-checkin.js'), 'utf8');
   const used = new Set();
-  for (const m of code.matchAll(/'(greet|keys|noMic|q[A-Z]\w+|notCaught|heard|w[A-Z]\w+|confirm|saved|stopped|saveFailed|plan[A-Z]\w+|sleep\d|sleepSkip)'/g)) used.add(m[1]);
+  for (const m of code.matchAll(/'(greet|keys|noMic|q[A-Z]\w+|notCaught|heard|w[A-Z]\w+|confirm|saved|stopped|saveFailed|plan[A-Z]\w+|sleep\d|sleepSkip|setAside|afterHint|bye)'/g)) used.add(m[1]);
   for (let n = 1; n <= 10; n++) used.add('score' + n);
   for (let n = 1; n <= 3; n++) used.add('lvl' + n);
   for (const key of used) assert.ok(P[key], 'missing phrase: ' + key);
+});
+
+test('after saving: repeat, done, and nothing that clashes with answers', () => {
+  for (const [said, want] of [['repeat','repeat'],['फेरि','repeat'],['say again','repeat'],['done','done'],['thanks','done'],['सकियो','done'],['भयो','done'],['stop','done'],['रोक्नुहोस्','done']])
+    assert.strictEqual(M.after(said), want, said);
+  assert.strictEqual(M.after('banana'), null);
+  assert.strictEqual(M.after('ठीक छ'), null, '"ठीक छ" means medium, not done');
+  assert.strictEqual(M.level('ठीक छ'), 2);
 });

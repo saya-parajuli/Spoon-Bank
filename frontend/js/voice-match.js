@@ -72,7 +72,17 @@
       return null;
     });
   }
-  const api = { norm, command, level, yesNo, sleep };
+  // After saving: repeat the result, or finish. Stop also finishes.
+  function after(alts){
+    return first(alts, s => {
+      const c = command(s);
+      if (c === 'repeat') return 'repeat';
+      if (c === 'stop') return 'done';
+      if (has(s, ['done','finish','finished','finished','enough','thanks','thank you','bye','that is all','सकियो','सकिन्छ','भयो','धन्यवाद'])) return 'done';
+      return null;
+    });
+  }
+  const api = { norm, command, level, yesNo, sleep, after };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.VoiceMatch = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -127,12 +127,66 @@
         await h.saveCheckin();
       } catch(e){}
       if (!h.checkedInToday || !h.checkedInToday()){ await say(['saveFailed']); continue; }
-      const s = Math.max(1, Math.min(10, Math.round(h.spoonsToday())));
-      const plan = h.planToday ? h.planToday() : null;
-      const planKey = { work:'planWork', light:'planLight', rest:'planRest' }[plan];
-      await say(planKey ? ['saved', 'score' + s, planKey] : ['saved', 'score' + s]);
+      await afterSave(true);
       return close(true);
     }
+  }
+
+  /* ---------- after saving (or on "Hear today's plan"): say the result, then stay and listen ---------- */
+  // Rupees are read by the device voice, because amounts can't be pre-recorded. For Nepali that is a
+  // Nepali voice if the device has one, otherwise a Hindi voice, which reads Devanagari.
+  function speakDevice(text){
+    return new Promise(resolve => {
+      const synth = window.speechSynthesis;
+      if (cancelled || !synth || !window.SpeechSynthesisUtterance) return resolve();
+      synth.cancel();
+      const ne = lang() === 'ne', vs = synth.getVoices() || [];
+      const v = ne ? (vs.find(x => /^ne[-_]/i.test(x.lang)) || vs.find(x => /^hi[-_]/i.test(x.lang))) : vs.find(x => /^en[-_]/i.test(x.lang));
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = v ? v.lang : (ne ? 'ne-NP' : 'en-US'); if (v) u.voice = v;
+      let fin = false; const done = () => { if (!fin){ fin = true; resolve(); } };
+      u.onend = done; u.onerror = done; setTimeout(done, 1500 + text.length * 90);
+      synth.speak(u);
+    });
+  }
+  async function sayResult(first){
+    const h = hooks();
+    const s = Math.max(1, Math.min(10, Math.round(h.spoonsToday())));
+    const plan = h.planToday ? h.planToday() : null;
+    const planKey = { work:'planWork', light:'planLight', rest:'planRest' }[plan];
+    const keys = first ? ['saved', 'score' + s] : ['score' + s];
+    if (planKey) keys.push(planKey);
+    await say(keys);
+    const amount = h.saveToday ? h.saveToday() : 0;
+    if (amount > 0 && !cancelled){
+      await say(['setAside']);
+      const text = lang() === 'ne' ? amount + ' रुपैयाँ।' : amount + ' rupees.';
+      showPrompt(((P().setAside || {})[lang()] || '') + ' ' + text);
+      await speakDevice(text);
+    }
+  }
+  async function afterSave(first){
+    await sayResult(first);
+    let quiet = 0;
+    for (;;){
+      if (cancelled) return;
+      await say(['afterHint']);
+      const a = await listen('after');
+      if (cancelled || a.cmd === 'stop' || a.cmd === 'done' || a.value === 'done') return;
+      if (a.cmd === 'repeat'){ quiet = 0; await sayResult(false); continue; }
+      if (a.alts){
+        const r = M().after(a.alts);
+        if (r === 'done') return;
+        if (r === 'repeat'){ quiet = 0; await sayResult(false); continue; }
+      }
+      if (a.micLost) continue;                  // buttons and keys still work
+      if (++quiet >= 2){ await say(['bye']); return; } // nothing heard twice: finish gently
+    }
+  }
+  // "Hear today's plan" for someone who has already checked in: no questions, just the result.
+  async function runPlan(){
+    await afterSave(false);
+    close(false);
   }
   // Stopped by voice ("stop"): say so. Stopped by the Stop button or Escape: just close.
   async function stopped(){ if (!cancelled) await say(['stopped']); close(false); }
@@ -143,7 +197,7 @@
   function setButtons(kind){
     document.querySelectorAll('#voiceDlg [data-kind]').forEach(g => { g.hidden = g.dataset.kind !== kind; });
   }
-  function open(){
+  function open(planOnly){
     if (running) return;
     const dlg = $('#voiceDlg'); if (!dlg) return;
     if (window.SpeakAloud) SpeakAloud.stop();
@@ -151,7 +205,7 @@
     setStatus(''); showPrompt(''); setButtons('none');
     dlg.showModal();
     $('#vTitle').focus();
-    run().catch(() => close(false));
+    (planOnly ? runPlan() : run()).catch(() => close(false));
   }
   function close(){
     running = false; pending = null; stopRec();
@@ -180,6 +234,7 @@
       else if (['1','2','3','4'].includes(k) && !$('#voiceDlg [data-kind="sleep"]').hidden){ e.preventDefault(); deliver({ value:[4.5,5.5,7.5,9][Number(k)-1] }); }
       else if ((k === 'y' || k === 'n') && !$('#voiceDlg [data-kind="yesno"]').hidden){ e.preventDefault(); deliver({ value: k === 'y' ? 'yes' : 'no' }); }
       else if (k === 's' && !$('#voiceDlg [data-kind="sleep"]').hidden){ e.preventDefault(); deliver({ value:'skip' }); }
+      else if (k === 'd' && !$('#voiceDlg [data-kind="after"]').hidden){ e.preventDefault(); deliver({ cmd:'done' }); }
       else if (k === 'r'){ e.preventDefault(); deliver({ cmd:'repeat' }); }
     });
     dlg.querySelectorAll('[data-answer]').forEach(b => b.addEventListener('click', () => {
@@ -188,6 +243,6 @@
     $('#vRepeat').addEventListener('click', () => deliver({ cmd:'repeat' }));
     $('#vStop').addEventListener('click', cancel);
   }
-  window.HandsFree = { open, cancel, get running(){ return running; } };
+  window.HandsFree = { open: () => open(false), openPlan: () => open(true), cancel, get running(){ return running; } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
