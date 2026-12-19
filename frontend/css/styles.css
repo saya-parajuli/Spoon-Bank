@@ -305,6 +305,8 @@ fieldset.q.missing legend{color:var(--danger)}
 .skip:focus{top:8px}
 main:focus{outline:none}
 h1:focus{outline:none}
+.otask{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.ottitle{margin:0 0 8px;font-size:1rem}
 .paynote{margin:6px 0 12px;font-size:.95rem;color:var(--ink-soft)}
 .moneynote{margin:-4px 0 14px;font-size:.88rem;color:var(--ink-soft);background:var(--surface-2);border-radius:var(--radius-sm);padding:8px 12px}
 

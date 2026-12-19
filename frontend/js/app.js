@@ -50,7 +50,7 @@ function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add
 
 /* ---------- state ---------- */
 const LKEY = 'spoonbank:v1';
-const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, dailyEarnLow:0, medication:0, therapy:0, transport:0, buffer:0, dailyBudget:0, paidLeaveDays:0, leaveUsed:0, leaveMonth:'', leaveDates:[], overtimeRate:0, overtimeTotal:0, overtimeMonth:'', spent:{}, items:{}, overrides:{}, showGentleSuggestions:GentleSuggestions.DEFAULT_ENABLED, gentleSuggestionsDismissed:'', trackSleep:true, trackMeds:false, sample:false, updatedAt:0});
+const defaultSettings = () => ({name:'', dailyEarn:CONFIG.defaults.dailyEarn, billsGoal:CONFIG.defaults.billsGoal, dailyEarnLow:0, medication:0, therapy:0, transport:0, buffer:0, dailyBudget:0, paidLeaveDays:0, leaveUsed:0, leaveMonth:'', leaveDates:[], overtimeRate:0, overtimeTotal:0, overtimeMonth:'', overtimeDay:'', overtimeDayHours:0, overtimeOff:false, spent:{}, items:{}, overrides:{}, showGentleSuggestions:GentleSuggestions.DEFAULT_ENABLED, gentleSuggestionsDismissed:'', trackSleep:true, trackMeds:false, sample:false, updatedAt:0});
 let state = { checkins:{}, daylogs:{}, settings: defaultSettings() };
 const undoStack = [];
 let undoBusy = false;
@@ -94,7 +94,8 @@ function cleanPay(o){
   const month = v => /^\d{4}-\d{2}$/.test(String(v || '')) ? String(v) : '';
   return { paidLeaveDays: Math.min(31, Math.floor(num(o && o.paidLeaveDays))), leaveUsed: Math.min(31, Math.floor(num(o && o.leaveUsed))), leaveMonth: month(o && o.leaveMonth),
     leaveDates: (Array.isArray(o && o.leaveDates) ? o.leaveDates : []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(String(d)) && String(d).slice(0, 7) === month(o.leaveMonth)).slice(0, 31),
-    overtimeRate: num(o && o.overtimeRate), overtimeTotal: num(o && o.overtimeTotal), overtimeMonth: month(o && o.overtimeMonth) };
+    overtimeRate: num(o && o.overtimeRate), overtimeTotal: num(o && o.overtimeTotal), overtimeMonth: month(o && o.overtimeMonth),
+    overtimeDay: /^\d{4}-\d{2}-\d{2}$/.test(String(o && o.overtimeDay || '')) ? String(o.overtimeDay) : '', overtimeDayHours: Math.min(24, num(o && o.overtimeDayHours)), overtimeOff: !!(o && o.overtimeOff) };
 }
 function cleanSettings(o){
   const d = defaultSettings();
@@ -262,11 +263,11 @@ async function loadAccountData(){
 }
 async function apiPutSettings(){
   if (!MONEY.key){ MONEY.locked = true; render(); return false; }
-  const { dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, paidLeaveDays, leaveUsed, leaveMonth, leaveDates, overtimeRate, overtimeTotal, overtimeMonth, spent, items, ...rest } = state.settings;
+  const { dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, paidLeaveDays, leaveUsed, leaveMonth, leaveDates, overtimeRate, overtimeTotal, overtimeMonth, overtimeDay, overtimeDayHours, overtimeOff, spent, items, ...rest } = state.settings;
   try{
-    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, paidLeaveDays, leaveUsed, leaveMonth, leaveDates, overtimeRate, overtimeTotal, overtimeMonth, spent, items }) };
+    const body = { ...rest, moneyBox: await sealMoney(MONEY.key, { dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, paidLeaveDays, leaveUsed, leaveMonth, leaveDates, overtimeRate, overtimeTotal, overtimeMonth, overtimeDay, overtimeDayHours, overtimeOff, spent, items }) };
     const s = await api('/api/settings/?' + tq(), { method:'PUT', body });
-    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, paidLeaveDays, leaveUsed, leaveMonth, leaveDates, overtimeRate, overtimeTotal, overtimeMonth, spent, items };
+    state.settings = { ...cleanSettings(s), dailyEarn, billsGoal, dailyEarnLow, medication, therapy, transport, buffer, dailyBudget, paidLeaveDays, leaveUsed, leaveMonth, leaveDates, overtimeRate, overtimeTotal, overtimeMonth, overtimeDay, overtimeDayHours, overtimeOff, spent, items };
     MONEY.box = s.moneyBox || ''; setSync('server'); return true;
   }catch(e){ toast(e.message); setSync('error'); return false; }
 }
@@ -1043,7 +1044,7 @@ function renderCheckin(){
     moneyNudge(),
     feedbackBanner(),
     sampleBanner(),
-    h('div',{class:'grid-checkin'}, h('div',null,form,renderDayLogSection()), h('div',null,tcard,renderGentleSuggestions(),recent))
+    h('div',{class:'grid-checkin'}, h('div',null,form,renderDayLogSection()), h('div',null,tcard,overtimeQuestion('checkin'),renderGentleSuggestions(),recent))
   ];
 }
 function gentleSuggestionsDue(){
@@ -1254,16 +1255,9 @@ function payCard(){
               h('button',{class:'linkbtn', type:'button', 'data-fid':'m-leave-off', onclick: () => takeLeaveToday(false)}, 'Not on leave today'))
           : h('button',{class:'btn', type:'button', 'data-fid':'m-leave', disabled: left < 1 || null, onclick: () => takeLeaveToday(true)}, 'I’m on paid leave today'))
     : h('p',{class:'paynote'}, 'Every rest day is unpaid' + (st.dailyEarn > 0 ? ', about ' + npr(st.dailyEarn) + ' in lost wages.' : '.') + ' If your job gives paid leave, add how many days a month under Your money details.');
-  const overtime = rate > 0
-    ? h('div',null,
-        h('p',{class:'paynote'}, 'Overtime this month: ' + npr(ot) + ' at ' + npr(rate) + ' an hour'),
-        DEMO ? null : h('div',{class:'bufadjust'},
-          h('div',{class:'field'}, h('label',{for:'mOtHours'}, 'Overtime hours today'),
-            h('input',{id:'mOtHours', type:'number', min:'0', max:'24', step:'0.5', inputmode:'decimal', 'data-fid':'m-ot-hours', value: moneyDraft.otHours || '',
-              oninput: e => { moneyDraft.otHours = e.target.value; }})),
-          h('button',{class:'btn primary', type:'button', 'data-fid':'m-ot-add', onclick: logOvertime}, 'Add overtime pay'),
-          h('p',{class:'parsenote', id:'otError', role:'alert', style:'color:var(--danger)'}, '')))
-    : h('p',{class:'paynote'}, 'Did overtime? Add your overtime pay per hour under Your money details to track the extra pay.');
+  const overtime = h('div',null,
+    ot > 0 ? h('p',{class:'paynote'}, 'Overtime this month: ' + npr(ot) + ' at ' + npr(rate) + ' an hour') : null,
+    overtimeQuestion('money'));
   return h('section',{class:'card', 'aria-labelledby':'payTitle'},
     h('h2',{id:'payTitle', class:'cardtitle'}, 'Paid leave and overtime'), leave, overtime);
 }
@@ -1282,17 +1276,71 @@ async function takeLeaveToday(on){
   toast(on ? 'Today is paid leave and set as a rest day' : 'Paid leave removed for today');
   await refresh();
 }
-async function logOvertime(){
-  const error = $('#otError'), hours = Number(moneyDraft.otHours);
-  if (!Number.isFinite(hours) || hours <= 0 || hours > 24){ if (error) error.textContent = 'Enter the overtime hours, between 0.5 and 24.'; return; }
-  const before = stateSnapshot(), st = state.settings, month = Runway.monthOf(todayKey());
-  const pay = Math.round(hours * Runway.num(st.overtimeRate));
+/* "Did you do overtime today?" Asked on Check-in after checking in (until answered for the day,
+   or until the person turns it off) and always available on Money. */
+const otAsk = { yes: false };
+function overtimeQuestion(where){
+  if (DEMO || (API.on && !API.user)) return null;
+  const st = state.settings, t = todayKey(), rate = Runway.num(st.overtimeRate);
+  const answered = st.overtimeDay === t;
+  if (where === 'checkin' && (answered || st.overtimeOff || !state.checkins[t])) return null;
+  const wrap = (...kids) => where === 'checkin'
+    ? h('section',{class:'card', 'aria-labelledby':'otTitle'}, h('h2',{id:'otTitle', class:'cardtitle'}, 'Did you do overtime today?'), ...kids)
+    : h('div',{class:'otask'}, h('h3',{class:'ottitle'}, 'Did you do overtime today?'), ...kids);
+  const turnOn = st.overtimeOff ? h('button',{class:'linkbtn', type:'button', 'data-fid':'ot-on', onclick: () => setOvertimeOff(false)}, 'Ask me after check-in again') : null;
+  if (answered && !otAsk.yes){
+    const hrs = Runway.num(st.overtimeDayHours);
+    return wrap(h('p',{class:'paynote'}, hrs > 0 ? 'You logged ' + hrs + ' hour' + (hrs === 1 ? '' : 's') + ' of overtime today.' : 'No overtime today.'),
+      h('div',{class:'row'}, h('button',{class:'linkbtn', type:'button', 'data-fid':'ot-more', onclick: () => { otAsk.yes = true; render(); }}, 'Add overtime hours'), turnOn));
+  }
+  if (!otAsk.yes) return wrap(
+    h('div',{class:'row'},
+      h('button',{class:'btn primary', type:'button', 'data-fid':'ot-yes-' + where, onclick: () => { otAsk.yes = true; render(); }}, 'Yes, I did'),
+      h('button',{class:'btn', type:'button', 'data-fid':'ot-no-' + where, onclick: answerNoOvertime}, 'No, not today'),
+      where === 'checkin' ? h('button',{class:'linkbtn', type:'button', 'data-fid':'ot-off', onclick: () => setOvertimeOff(true)}, 'Don’t ask after check-in') : turnOn));
+  const field = (id, key, label, step, max) => h('div',{class:'field'}, h('label',{for:id}, label),
+    h('input',{id, type:'number', min:'0', max: max || null, step, inputmode:'decimal', 'data-fid':'f-' + id, value: moneyDraft[key] || '',
+      oninput: e => { moneyDraft[key] = e.target.value; }}));
+  return wrap(
+    field('otHours-' + where, 'otHours', 'How many hours of overtime?', '0.5', '24'),
+    rate > 0 ? h('p',{class:'paynote'}, 'At ' + npr(rate) + ' an hour') : field('otRateAsk-' + where, 'otRateAsk', 'How much are you paid per overtime hour? (NPR)', '10'),
+    h('div',{class:'row'},
+      h('button',{class:'btn primary', type:'button', 'data-fid':'ot-add-' + where, onclick: () => logOvertime(where)}, 'Add overtime pay'),
+      h('button',{class:'linkbtn', type:'button', 'data-fid':'ot-cancel-' + where, onclick: () => { otAsk.yes = false; render(); }}, 'Cancel')),
+    h('p',{class:'parsenote', id:'otError', role:'alert', style:'color:var(--danger)'}, ''));
+}
+async function answerNoOvertime(){
+  const before = stateSnapshot(), st = state.settings;
+  if (st.overtimeDay !== todayKey()){ st.overtimeDay = todayKey(); st.overtimeDayHours = 0; }
+  if (!await saveUndoableSettings(before, 'overtime')) return;
+  otAsk.yes = false; toast('Noted: no overtime today'); render();
+}
+async function setOvertimeOff(off){
+  const before = stateSnapshot();
+  state.settings.overtimeOff = off;
+  if (!await saveUndoableSettings(before, 'overtime')) return;
+  toast(off ? 'You can still log overtime in Money' : 'Spoon Bank will ask after each check-in'); render();
+}
+async function logOvertime(where){
+  const error = $('#otError'), hours = Number(moneyDraft.otHours), st = state.settings;
+  const say = m => { if (error) error.textContent = m; };
+  if (!Number.isFinite(hours) || hours <= 0 || hours > 24) return say('Enter the overtime hours, between 0.5 and 24.');
+  let rate = Runway.num(st.overtimeRate);
+  if (!(rate > 0)){
+    rate = Number(moneyDraft.otRateAsk);
+    if (!Number.isFinite(rate) || rate <= 0) return say('Enter what you’re paid per overtime hour.');
+  }
+  const before = stateSnapshot(), t = todayKey(), month = Runway.monthOf(t);
+  const pay = Math.round(hours * rate);
+  st.overtimeRate = rate;
   if (st.overtimeMonth !== month){ st.overtimeMonth = month; st.overtimeTotal = 0; }
   st.overtimeTotal = Runway.num(st.overtimeTotal) + pay;
+  st.overtimeDayHours = Math.min(24, (st.overtimeDay === t ? Runway.num(st.overtimeDayHours) : 0) + hours);
+  st.overtimeDay = t;
   if (!await saveUndoableSettings(before, 'overtime')) return;
-  delete moneyDraft.otHours;
+  delete moneyDraft.otHours; delete moneyDraft.otRateAsk; otAsk.yes = false;
   moneyDraft.adjust = String(pay);
-  toast('Added ' + npr(pay) + ' overtime pay. It’s filled in under the buffer if you want to save it.');
+  toast('Added ' + npr(pay) + ' overtime pay. ' + (where === 'money' ? 'It’s filled in under the buffer if you want to save it.' : 'Open Money if you want to save it in your buffer.'));
   await refresh();
 }
 function moneyDetails(){
