@@ -83,6 +83,10 @@ test('reasons use one general-rule caveat and respect the enabled trackers', () 
   assert.equal(reasons.at(-1), 'These sleep and medication effects are general rules, not yet your own pattern.');
   assert.equal(reasons.filter(reason => reason.includes('not yet your own pattern')).length, 1);
   assert.ok(reasons.every(reason => !reason.includes('general guess')));
+  const sleepOnly = SleepMeds.factors(logs, today, CONFIG, true, false);
+  const sleepReasons = SleepMeds.reasons(logs, today, sleepOnly, CONFIG, true, false);
+  assert.equal(sleepReasons.at(-1), 'These sleep effects are general rules, not yet your own pattern.');
+  assert.ok(sleepReasons.every(reason => !reason.toLowerCase().includes('medication')));
   const neutral = SleepMeds.factors(logs, today, CONFIG, false, false);
   assert.deepEqual(SleepMeds.reasons(logs, today, neutral, CONFIG, false, false), []);
 });

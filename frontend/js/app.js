@@ -87,6 +87,7 @@ function cleanDayLogs(raw){
   }
   return logs;
 }
+function hasSleepEntry(log){ return !!log && (log.sleep_hours != null || log.sleep_quality != null); }
 function cleanSettings(o){
   const d = defaultSettings();
   if (!o || typeof o !== 'object') return d;
@@ -95,7 +96,7 @@ function cleanSettings(o){
   if (o.overrides && typeof o.overrides === 'object') for (const k in o.overrides){ if (/^\d{4}-\d{2}-\d{2}$/.test(k) && ['work','light','rest'].includes(o.overrides[k])) ov[k] = o.overrides[k]; }
   const dismissed = typeof o.gentleSuggestionsDismissed === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.gentleSuggestionsDismissed)
     ? o.gentleSuggestionsDismissed : '';
-  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), dailyEarnLow: num(o.dailyEarnLow, 0), medication: num(o.medication, 0), therapy: num(o.therapy, 0), transport: num(o.transport, 0), buffer: num(o.buffer, 0), dailyBudget: num(o.dailyBudget, 0), spent: cleanSpent(o.spent), items: cleanItems(o.items), overrides: ov, showGentleSuggestions: o.showGentleSuggestions === true, gentleSuggestionsDismissed: dismissed, trackSleep: typeof o.trackSleep === 'boolean' ? o.trackSleep : d.trackSleep, trackMeds: o.trackMeds === true, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
+  return { name: String(o.name||'').slice(0,40), email: String(o.email||'').slice(0,254), dailyEarn: num(o.dailyEarn, d.dailyEarn), billsGoal: num(o.billsGoal, d.billsGoal), dailyEarnLow: num(o.dailyEarnLow, 0), medication: num(o.medication, 0), therapy: num(o.therapy, 0), transport: num(o.transport, 0), buffer: num(o.buffer, 0), dailyBudget: num(o.dailyBudget, 0), spent: cleanSpent(o.spent), items: cleanItems(o.items), overrides: ov, showGentleSuggestions: o.showGentleSuggestions === true, gentleSuggestionsDismissed: dismissed, trackSleep: typeof o.trackSleep === 'boolean' ? o.trackSleep : d.trackSleep, trackMeds: false, sample: !!o.sample, feedbackGiven: Number(o.feedbackGiven)||0, updatedAt: Number(o.updatedAt)||0 };
 }
 function loadLocal(){
   try{
@@ -266,7 +267,7 @@ async function refresh(){
   if (DEMO && API.on){ await refreshDemo(); render(); return; }
   if (API.on && API.user && !DEMO){
     try{
-      const [f, p] = await Promise.all([api('/api/forecast/?days=3&' + tq()), api('/api/plan/?' + tq())]);
+      const [f, p] = await Promise.all([api('/api/forecast/?days=3&trackMeds=false&' + tq()), api('/api/plan/?trackMeds=false&' + tq())]);
       derived = { forecast: f.days, plan: applyMoney(p.plan, state.settings),
         info: { n: f.n, crashCount: f.crashCount || 0, method: f.method, metrics: f.metrics, planMethod: p.plan && p.plan.method } };
       setSync('server');
@@ -648,7 +649,7 @@ function predict(H){
     const u = Math.min(M.sd * (0.5 + 0.35*k), M.sd * 1.05 + (M.n < 14 ? 0.8 : 0)) + M.scarcity; // further out, fall back on your usual weekly pattern
     const conf = u < CONFIG.highConfidenceBelow ? 'high' : u < CONFIG.mediumConfidenceBelow ? 'medium' : 'uncertain';
     const original = { lo:base-u, mid:base, hi:base+u };
-    const factors = k === 0 ? SleepMeds.factors(state.daylogs, d, CONFIG, state.settings.trackSleep, state.settings.trackMeds) : null;
+    const factors = k === 0 ? SleepMeds.factors(state.daylogs, d, CONFIG, state.settings.trackSleep, false) : null;
     const shift = factors ? factors.total : 0;
     const shifted = {
       lo:clamp(original.lo + shift,1,10),
@@ -660,15 +661,15 @@ function predict(H){
     else if (k >= 3) reasons.push('This guess mostly reflects your usual weekly pattern.');
     if (M.n < 7) reasons.push('Based on ' + M.n + ' check-in' + (M.n === 1 ? '' : 's') + ' so far. More check-ins can help show your patterns.');
     const dayLog = state.daylogs[d];
-    if (k === 0 && SleepMeds.hasEntry(dayLog)){
-      reasons.push(...SleepMeds.reasons(state.daylogs, d, factors, CONFIG, state.settings.trackSleep, state.settings.trackMeds));
+    if (k === 0 && hasSleepEntry(dayLog)){
+      reasons.push(...SleepMeds.reasons(state.daylogs, d, factors, CONFIG, state.settings.trackSleep, false));
     }
     seq[d] = p;
     const probs = patternProbabilities(shifted.lo, shifted.mid, shifted.hi);
     const estimate = { date:d, k, spoons:p, actual:false, conf,
       lo:clamp(Math.round(shifted.lo),1,10), hi:clamp(Math.round(shifted.hi),1,10), reasons,
       pLow:Number(probs.pLow.toFixed(3)), pMid:Number(probs.pMid.toFixed(3)), pHigh:Number(probs.pHigh.toFixed(3)) };
-    if (k === 0 && SleepMeds.hasEntry(dayLog)){
+    if (k === 0 && hasSleepEntry(dayLog)){
       estimate.unadjusted = { spoons:clamp(Math.round(original.mid),1,10),
         lo:clamp(Math.round(original.lo),1,10), hi:clamp(Math.round(original.hi),1,10) };
       estimate.factors = factors;
@@ -680,7 +681,7 @@ function predict(H){
 function todayMeter(){
   const today = todayKey(), checkin = state.checkins[today];
   const dayLog = state.daylogs[today];
-  const factors = SleepMeds.factors(state.daylogs, today, CONFIG, state.settings.trackSleep, state.settings.trackMeds);
+  const factors = SleepMeds.factors(state.daylogs, today, CONFIG, state.settings.trackSleep, false);
   if (checkin) return { actual:true, spoons:spoonsOf(checkin), factors, unadjusted:null };
   const estimate = (derived.forecast || []).find(day => day.date === today && !day.actual);
   if (estimate) return {
@@ -690,7 +691,7 @@ function todayMeter(){
     unadjusted:estimate.unadjusted || { spoons:estimate.spoons, lo:estimate.lo, hi:estimate.hi },
     reasons:estimate.reasons,
     hasHistory:true,
-    hasDayLog:SleepMeds.hasEntry(dayLog)
+    hasDayLog:hasSleepEntry(dayLog)
   };
   const unadjusted = 5;
   return {
@@ -699,26 +700,24 @@ function todayMeter(){
     factors,
     unadjusted:{spoons:unadjusted,lo:3,hi:7},
     hasHistory:false,
-    hasDayLog:SleepMeds.hasEntry(dayLog)
+    hasDayLog:hasSleepEntry(dayLog)
   };
 }
 function meterFactors(estimate){
-  if (!state.settings.trackSleep && !state.settings.trackMeds) return null;
-  const hasDayLog = SleepMeds.hasEntry(state.daylogs[todayKey()]);
-  if (!hasDayLog) return h('p',{class:'meter-note'}, 'No sleep or medication details yet; no adjustment applied.');
+  if (!state.settings.trackSleep) return null;
+  const hasDayLog = hasSleepEntry(state.daylogs[todayKey()]);
+  if (!hasDayLog) return h('p',{class:'meter-note'}, 'No sleep details yet; no adjustment applied.');
   const f = estimate.factors || {};
   const number = value => (value < 0 ? '−' : '+') + Math.abs(value || 0).toFixed(1);
   const lines = [];
   if (state.settings.trackSleep && f.sleep) lines.push('Sleep: ' + number(f.sleep) + ' spoons');
   if (state.settings.trackSleep && f.sleepDebt) lines.push('Sleep debt: ' + number(f.sleepDebt) + ' spoons');
-  if (state.settings.trackMeds && f.medsToday) lines.push('Medication today: ' + number(f.medsToday) + ' spoons');
-  if (state.settings.trackMeds && f.medsYesterday) lines.push('Medication yesterday: ' + number(f.medsYesterday) + ' spoons');
   if (f.total) lines.push('Total adjustment: ' + number(f.total) + ' spoons');
   if (f.capped) lines.push('The total adjustment was capped at ' + CONFIG.maxSleepMedsAdjustment + ' spoons.');
   return h('div',{class:'meter-factors'},
-    estimate.actual ? h('p',{class:'meter-note'}, 'Your reported check-in is shown; sleep and medication factors are not added again.')
+    estimate.actual ? h('p',{class:'meter-note'}, 'Your reported check-in is shown; sleep is not added again.')
       : h('p',{class:'meter-note'}, 'Unadjusted estimate: ' + estimate.unadjusted.spoons + ' /10 spoons'),
-    lines.length ? h('ul',null, lines.map(line => h('li',null,line))) : h('p',{class:'meter-note'}, 'No penalty was applied to the logged details.'));
+    lines.length ? h('ul',null, lines.map(line => h('li',null,line))) : h('p',{class:'meter-note'}, 'No sleep adjustment was applied to the logged details.'));
 }
 
 /* ---------- planning ---------- */
@@ -932,8 +931,8 @@ function currentDayLogDraft(){
   return dayLogDraft;
 }
 function renderDayLogSection(){
-  const trackSleep = state.settings.trackSleep, trackMeds = state.settings.trackMeds;
-  if (!trackSleep && !trackMeds) return null;
+  const trackSleep = state.settings.trackSleep;
+  if (!trackSleep) return null;
   const draft = currentDayLogDraft();
   const content = [];
   if (trackSleep){
@@ -953,20 +952,12 @@ function renderDayLogSection(){
             checked:Number(draft.sleep_quality) === value || null,
             onchange:()=>{ draft.sleep_quality = value; }}),h('span',null,label))))));
   }
-  if (trackMeds){
-    content.push(h('fieldset',{class:'q'}, h('legend',null,'Medication today (optional)'),
-      h('div',{class:'scale pills', role:'radiogroup', 'aria-label':'Medication today'},
-        [['All taken','all'],['Some','some'],['Not taken','none'],["Doesn't apply",'na']].map(([label,value]) =>
-          h('label',null,h('input',{type:'radio',name:'dayMeds',value,
-            checked:draft.meds === value || null,
-            onchange:()=>{ draft.meds = value; }}),h('span',null,label))))));
-  }
-  const hasSaved = !!state.daylogs[todayKey()];
+  const hasSaved = hasSleepEntry(state.daylogs[todayKey()]);
   content.push(h('div',{class:'row'},
-    h('button',{class:'btn primary', type:'button', 'data-fid':'daylog-save', onclick:saveDayLog}, 'Save sleep and medication'),
-    hasSaved ? h('button',{class:'btn', type:'button', 'data-fid':'daylog-clear', onclick:clearDayLog}, 'Clear today’s sleep and medication log') : null));
+    h('button',{class:'btn primary', type:'button', 'data-fid':'daylog-save', onclick:saveDayLog}, 'Save sleep'),
+    hasSaved ? h('button',{class:'btn', type:'button', 'data-fid':'daylog-clear', onclick:clearDayLog}, 'Clear today’s sleep log') : null));
   return h('section',{class:'card daylog-card', 'aria-labelledby':'daylogTitle'},
-    h('h2',{id:'daylogTitle'}, 'Sleep and medication'),
+    h('h2',{id:'daylogTitle'}, 'Sleep'),
     h('p',{class:'daylog-hint'}, 'Optional. Missing details mean no adjustment; this is a guide, not medical advice.'),
     ...content);
 }
@@ -1272,6 +1263,7 @@ function render(){
   const fid = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fid : null;
   const gate = API.on && !DEMO && (!API.user || !!resetParams);
   const locked = !gate && API.on && !DEMO && MONEY.locked;
+  $('#claudePrivacyNotice').hidden = view !== 'checkin';
   document.querySelector('.tabs').hidden = gate || locked;
   document.querySelectorAll('.tab').forEach(b => {
     b.hidden = DEMO && b.dataset.view === 'expenses';
@@ -1338,10 +1330,6 @@ async function saveDayLog(){
     const quality = document.querySelector('input[name="sleepQuality"]:checked');
     body.sleep_quality = quality ? Number(quality.value) : null;
   }
-  if (state.settings.trackMeds){
-    const meds = document.querySelector('input[name="dayMeds"]:checked');
-    body.meds = meds ? meds.value : null;
-  }
   if (Object.values(body).every(value => value == null) && !state.daylogs[day]) return;
   try{
     if (DEMO){
@@ -1360,25 +1348,32 @@ async function saveDayLog(){
     }
   }catch(e){ toast(e.message); return; }
   dayLogDraft = null; dayLogDraftDate = '';
-  if (!DEMO) rememberUndo(before, 'sleep and medication');
-  toast('Sleep and medication saved');
+  if (!DEMO) rememberUndo(before, 'sleep log');
+  toast('Sleep saved');
   await refresh();
 }
 async function clearDayLog(){
   const day = todayKey(), before = stateSnapshot();
-  if (!state.daylogs[day]) return;
+  if (!hasSleepEntry(state.daylogs[day])) return;
+  const body = { sleep_hours:null, sleep_quality:null };
   try{
-    if (DEMO) delete state.daylogs[day];
-    else if (API.on && API.user) await api('/api/daylogs/' + day + '/?' + tq(), { method:'DELETE' });
-    else {
-      delete state.daylogs[day];
+    if (DEMO){
+      const cleaned = cleanDayLog({ ...state.daylogs[day], ...body });
+      if (cleaned) state.daylogs[day] = cleaned; else delete state.daylogs[day];
+    } else if (API.on && API.user){
+      const saved = await api('/api/daylogs/' + day + '/?' + tq(), { method:'PUT', body });
+      const cleaned = cleanDayLog(saved);
+      if (cleaned) state.daylogs[day] = cleaned; else delete state.daylogs[day];
+    } else {
+      const cleaned = cleanDayLog({ ...state.daylogs[day], ...body });
+      if (cleaned) state.daylogs[day] = cleaned; else delete state.daylogs[day];
       saveLocal();
-      await cloudSetDayLog(day, null);
+      await cloudSetDayLog(day, state.daylogs[day]);
     }
   }catch(e){ toast(e.message); return; }
   dayLogDraft = null; dayLogDraftDate = '';
-  if (!DEMO) rememberUndo(before, 'sleep and medication');
-  toast('Sleep and medication log cleared');
+  if (!DEMO) rememberUndo(before, 'sleep log');
+  toast('Sleep log cleared');
   await refresh();
 }
 async function saveCheckin(){
@@ -1717,7 +1712,7 @@ function mayaDaylogsLocal(){
   return logs;
 }
 async function refreshDemo(){
-  const body = { checkin: DEMO.today, daylog: state.daylogs[todayKey()] || null, buffer: state.settings.buffer, overrides: state.settings.overrides };
+  const body = { checkin: DEMO.today, daylog: state.daylogs[todayKey()] || null, trackMeds:false, buffer: state.settings.buffer, overrides: state.settings.overrides };
   try{
     const r = await api('/api/demo/?' + tq(), { method:'POST', body });
     state = { checkins: fromServerCheckins(r.checkins), daylogs: fromServerDayLogs(r.daylogs), settings: cleanSettings(r.settings) };
@@ -1730,9 +1725,9 @@ async function enterDemo(quiet){
   closeSettings();
   DEMO = { real: { state, derived, view }, today: null };
   if (API.on){
-    state = { checkins:{}, daylogs:mayaDaylogsLocal(), settings: { ...defaultSettings(), name:'Maya', dailyEarn:2000, billsGoal:12000, buffer:1500, trackMeds:true, sample:true } };
+    state = { checkins:{}, daylogs:mayaDaylogsLocal(), settings: { ...defaultSettings(), name:'Maya', dailyEarn:2000, billsGoal:12000, buffer:1500, sample:true } };
   } else {
-    state = { checkins: mayaLocal(), daylogs:mayaDaylogsLocal(), settings: { ...defaultSettings(), name:'Maya', dailyEarn:2000, billsGoal:12000, buffer:1500, trackMeds:true, sample:true } };
+    state = { checkins: mayaLocal(), daylogs:mayaDaylogsLocal(), settings: { ...defaultSettings(), name:'Maya', dailyEarn:2000, billsGoal:12000, buffer:1500, sample:true } };
   }
   dayLogDraft = null; dayLogDraftDate = '';
   renderCheckin._note = ''; renderCheckin._text = '';
@@ -1940,7 +1935,6 @@ function openSettings(){
   const st = state.settings;
   $('#sName').value = st.name;
   $('#trackSleep').checked = st.trackSleep;
-  $('#trackMeds').checked = st.trackMeds;
   $('#showGentleSuggestions').checked = st.showGentleSuggestions;
   $('#confirmClear').hidden = true;
   $('#emailField').hidden = !(API.on && API.user); $('#sEmail').value = st.email || '';
@@ -1956,7 +1950,7 @@ $('#saveSettings').addEventListener('click', async () => {
   const st = state.settings;
   st.name = $('#sName').value.trim().slice(0,40);
   st.trackSleep = $('#trackSleep').checked;
-  st.trackMeds = $('#trackMeds').checked;
+  st.trackMeds = false;
   st.showGentleSuggestions = $('#showGentleSuggestions').checked;
   if (API.on && API.user) st.email = $('#sEmail').value.trim();
   if (!await saveUndoableSettings(before, 'settings')) return;

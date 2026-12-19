@@ -41,7 +41,7 @@
 <main id="main" tabindex="-1"><p style="color:var(--ink-soft)">Loading…</p></main>
 <footer style="max-width:60rem;margin:24px auto;padding:0 16px 24px;font-size:.9rem;color:var(--ink-soft)">
 <p><strong>Prototype.</strong> Spoon Bank's pattern guidance is a guide, not a promise or medical advice. When a trained model is available, its default training mix is mostly simulated data; real-world performance has not been established. Your check-ins help the app notice your own patterns over time.</p>
-<p>If Claude reading is switched on for this server, the words you type under "how you feel" are sent to Anthropic to be read. Voice input uses your browser's speech service, which may send audio online.</p>
+<p id="claudePrivacyNotice">If Claude reading is switched on for this server, the words you type under "how you feel" are sent to Anthropic to be read. Voice input uses your browser's speech service, which may send audio online.</p>
 </footer>
 
 <dialog id="settings" aria-labelledby="setTitle">
@@ -62,8 +62,6 @@
   <div class="field"><label for="sName">Your name</label><input id="sName" maxlength="40" autocomplete="given-name"></div>
   <label class="check"><input type="checkbox" id="trackSleep"> Track sleep</label>
   <p class="fieldhint">Optional. Sleep details help estimate today's energy; missing details stay neutral.</p>
-  <label class="check"><input type="checkbox" id="trackMeds"> Track medication</label>
-  <p class="fieldhint">Optional. Medication tracking is sensitive and off by default; you can turn it off any time.</p>
   <label class="check"><input type="checkbox" id="showGentleSuggestions"> Show gentle suggestions on low-energy days</label>
   <p class="fieldhint">Optional everyday ideas, not a diagnosis or medical advice. You can dismiss them for the day.</p>
   <div class="field" id="emailField" hidden><label for="sEmail">Email for password reset</label><input id="sEmail" type="email" autocomplete="email" maxlength="254"><small>Only used to send you a link if you forget your password.</small></div>

@@ -38,7 +38,10 @@
         out.push("Yesterday's medication record adds a smaller adjustment.");
       }
     }
-    if (factors.total < 0) out.push('These sleep and medication effects are general rules, not yet your own pattern.');
+    if (factors.total < 0){
+      const effects = trackSleep && trackMeds ? 'sleep and medication' : trackSleep ? 'sleep' : 'medication';
+      out.push('These ' + effects + ' effects are general rules, not yet your own pattern.');
+    }
     return out;
   }
   function factors(daylogs, day, config, trackSleep, trackMeds){
