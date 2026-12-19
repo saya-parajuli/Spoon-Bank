@@ -826,7 +826,7 @@ function renderCheckin(){
     ta,
     partialText ? h('p',{class:'parsenote partial'}, partialText) : null,
     h('div',{class:'voicerow'}, voiceBtn, h('button',{class:'btn', id:'parseBtn', 'data-fid':'parse', onclick:()=>parseText(ta.value)}, 'Fill in from my words')),
-    h('div',{class:'chips', role:'group', 'aria-label':'Quick phrases', translate:'no'}, chips.map((p,i) => h('button',{class:'chip', 'data-fid':'chip-' + i, onclick:()=>{ ta.value = p; renderCheckin._text = p; parseText(p); }}, '“' + p + '”'))),
+    h('div',{class:'chips', role:'group', 'aria-label':'Quick phrases'}, chips.map((p,i) => h('button',{class:'chip', translate:'no', 'data-fid':'chip-' + i, onclick:()=>{ ta.value = p; renderCheckin._text = p; parseText(p); }}, '“' + p + '”'))),
     h('p',{class:'parsenote', id:'parseNote', 'aria-live':'polite'}, renderCheckin._note || '')),
     h('div',{class:'saverow'},
       h('button',{class:'btn primary big', id:'saveBtn', 'data-fid':'save', onclick:saveCheckin}, c ? 'Update today’s check-in' : 'Save today’s check-in'),

@@ -19,6 +19,7 @@ const KEEP = /Spoon Bank|NVDA|TalkBack|VoiceOver|Google|Claude|Anthropic|gradien
 const stillEnglish = s => /[A-Za-z]{2,}/.test(s.replace(KEEP, ''));
 
 const MESSAGES = [
+  'Read aloud (reads this screen)', 'Guide: how Spoon Bank works', 'Quick phrases',
   'Change to light', 'Change to rest', 'Change to work', '4 work days, 3 light days, 0 rest days',
   'Text size', 'Normal', 'Large', 'Larger',
   'After two high-energy days, your pattern is still unclear; this could be one to pace gently.',

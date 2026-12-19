@@ -85,7 +85,7 @@
       btn.hidden = !supported;
       btn.setAttribute('aria-pressed', String(reading));
       btn.querySelector('.lbl-text').textContent = reading ? 'Stop reading' : 'Read aloud';
-      btn.setAttribute('aria-label', reading ? 'Stop reading' : 'Read this screen aloud');
+      btn.setAttribute('aria-label', reading ? 'Stop reading' : 'Read aloud (reads this screen)'); // starts with the visible words, for voice control
     }
     document.querySelectorAll('input[name="speechRate"]').forEach(r => { r.checked = Number(r.value) === prefs.rate; });
     const auto = $('#speechAuto'); if (auto) auto.checked = !!prefs.auto;

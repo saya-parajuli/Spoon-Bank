@@ -536,3 +536,9 @@ window.NE_PATTERNS.push(
   [new RegExp("^Covers (\\d+) to (\\d+) hard days at (NPR [\\d,]+) to (NPR [\\d,]+)/day$"), "दैनिक $3 देखि $4 का दरले $1 देखि $2 कठिन दिन धान्छ"],
   [new RegExp("^Covers about (\\d+) days? of essentials \\(bills, medication, therapy, transport\\)$"), "अत्यावश्यक खर्च (बिल, औषधि, थेरापी, यातायात) करिब $1 दिन धान्छ"]
 );
+
+/* Accessible names that start with the visible words (WCAG 2.5.3 Label in Name), added Dec 19. */
+Object.assign(window.NE, {
+ "Read aloud (reads this screen)": "पढेर सुनाउनुहोस् (यो स्क्रिन पढ्छ)",
+ "Guide: how Spoon Bank works": "मार्गदर्शन: Spoon Bank कसरी चल्छ"
+});
