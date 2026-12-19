@@ -20,6 +20,7 @@ const stillEnglish = s => /[A-Za-z]{2,}/.test(s.replace(KEEP, ''));
 
 const MESSAGES = [
   'Change to light', 'Change to rest', 'Change to work', '4 work days, 3 light days, 0 rest days',
+  'Text size', 'Normal', 'Large', 'Larger',
   'After two high-energy days, your pattern is still unclear; this could be one to pace gently.',
   'remaining from NPR 120 today (on track)', 'remaining from NPR 800 today (+ NPR 67 from recent days)', 'remaining from NPR 800 today (− NPR 1,050 from recent days)',
   // sentences that only appear in particular situations
