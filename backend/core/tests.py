@@ -133,6 +133,42 @@ class ForecastTests(ApiTestCase):
         self.assertEqual(len(plan["days"]), 7)
         self.assertEqual(sum(plan["counts"].values()), 7)
 
+    def test_forecast_and_plan_can_disable_medication_effects_without_deleting_logs(self):
+        from unittest.mock import patch
+        from django.contrib.auth.models import User
+        from core.models import DayLog, get_profile
+
+        self.register("medsdeferred")
+        user = User.objects.get(username="medsdeferred")
+        profile = get_profile(user)
+        profile.track_meds = True
+        profile.save()
+        today = timezone.localdate()
+        DayLog.objects.create(user=user, date=today, meds="none")
+        with patch("core.views.forecast", return_value={"days":[]}) as forecast_mock:
+            response = self.client.get("/api/forecast/?days=1&trackMeds=false")
+            self.assertEqual(response.status_code, 200)
+            self.assertFalse(forecast_mock.call_args.args[-1])
+
+            with patch("core.views.plan", return_value={"days":[]}), \
+                 patch("core.views.trailing_strong_run", return_value=0):
+                response = self.client.get("/api/plan/?trackMeds=false")
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(forecast_mock.call_args.args[-1])
+        self.assertTrue(DayLog.objects.filter(user=user, date=today, meds="none").exists())
+
+    def test_demo_can_disable_medication_effects_without_removing_demo_data(self):
+        from unittest.mock import patch
+
+        with patch("core.views.forecast", return_value={"days":[]}) as forecast_mock, \
+             patch("core.views.plan", return_value={"days":[]}), \
+             patch("core.views.trailing_strong_run", return_value=0):
+            response = self.post("/api/demo/", {"trackMeds":False})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["settings"]["trackMeds"], False)
+        self.assertTrue(all(call.kwargs["track_meds"] is False for call in forecast_mock.call_args_list))
+        self.assertTrue(any(log.get("meds") == "none" for log in response.json()["daylogs"]))
+
     def test_parse_keywords(self):
         self.register("sonika")
         r = self.post("/api/parse/", {"text": "Thakai lagyo, mild pain, brain fog"}).json()
@@ -253,6 +289,20 @@ class DayLogApiTests(ApiTestCase):
 
 
 class SleepMedicationForecastTests(TestCase):
+    def test_sleep_only_reasons_do_not_mention_deferred_medication(self):
+        from ml.forecaster import _sleep_meds_reasons
+
+        today = timezone.localdate()
+        reasons = _sleep_meds_reasons(
+            {today: {"sleep_hours": 4.5, "meds": "none"}},
+            today,
+            {"sleepDebt": 0, "total": -1},
+            track_sleep=True,
+            track_meds=False,
+        )
+        self.assertEqual(reasons[-1], "These sleep effects are general rules, not yet your own pattern.")
+        self.assertFalse(any("medication" in reason.lower() for reason in reasons))
+
     def test_last_night_is_excluded_from_the_two_night_sleep_debt_adjustment(self):
         from ml.forecaster import sleep_meds_factors
 

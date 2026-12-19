@@ -151,7 +151,8 @@ def _sleep_meds_reasons(daylogs, day, factors, track_sleep, track_meds):
         if yesterday_status in ("some", "none"):
             reasons.append("Yesterday's medication record adds a smaller adjustment.")
     if factors["total"] < 0:
-        reasons.append("These sleep and medication effects are general rules, not yet your own pattern.")
+        effects = "sleep and medication" if track_sleep and track_meds else "sleep" if track_sleep else "medication"
+        reasons.append(f"These {effects} effects are general rules, not yet your own pattern.")
     return reasons
 
 
