@@ -33,5 +33,31 @@
     };
   }
 
-  return { num, restDayCost, restDayCostLow, monthlyMustPay, runway };
+  /* Paid leave and overtime. A month is its 'YYYY-MM' key. The used-leave count and the
+     overtime total belong to one month (leaveMonth, overtimeMonth) and count as 0 in any other. */
+  const monthOf = key => String(key || '').slice(0, 7);
+  const leaveUsed = (st, month) => st.leaveMonth === month ? Math.floor(num(st.leaveUsed)) : 0;
+  function leaveLeft(st, month){ return Math.max(0, Math.floor(num(st.paidLeaveDays)) - leaveUsed(st, month)); }
+  const overtimeThisMonth = (st, month) => st.overtimeMonth === month ? num(st.overtimeTotal) : 0;
+
+  // Days already recorded as paid leave ("I took paid leave today"); they are in the used count.
+  const leaveDates = (st, month) => st.leaveMonth === month && Array.isArray(st.leaveDates) ? st.leaveDates : [];
+
+  // Mark the rest days that paid leave pays for, so they cost nothing: days already recorded as
+  // leave, then the earliest other rest days while leave is left in that month. Returns how many
+  // paid leave days are still free for unplanned hard days.
+  function applyLeave(st, days){
+    const left = {};
+    const start = m => { if (!(m in left)) left[m] = leaveLeft(st, m); };
+    for (const x of days){
+      x.paidLeave = false;
+      const m = monthOf(x.date); start(m);
+      if (x.type !== 'rest') continue;
+      if (leaveDates(st, m).includes(x.date)) x.paidLeave = true;
+      else if (left[m] >= 1){ left[m]--; x.paidLeave = true; }
+    }
+    return Object.values(left).reduce((s, n) => s + n, 0);
+  }
+
+  return { num, restDayCost, restDayCostLow, monthlyMustPay, runway, monthOf, leaveUsed, leaveLeft, overtimeThisMonth, leaveDates, applyLeave };
 });

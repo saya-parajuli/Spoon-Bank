@@ -8,7 +8,7 @@ const list = (re) => { const m = fn.match(re); assert(m, 'pattern not found: ' +
 const destructured = list(/const \{([^}]*?),\s*\.\.\.rest \} = state\.settings/);
 const sealed = list(/sealMoney\(MONEY\.key, \{([^}]*)\}\)/);
 const rebuilt = list(/\.\.\.cleanSettings\(s\),([^}]*)\}/);
-const MONEY_FIELDS = ['dailyEarn','billsGoal','dailyEarnLow','medication','therapy','transport','buffer','dailyBudget','spent','items'];
+const MONEY_FIELDS = ['dailyEarn','billsGoal','dailyEarnLow','medication','therapy','transport','buffer','dailyBudget','paidLeaveDays','leaveUsed','leaveMonth','leaveDates','overtimeRate','overtimeTotal','overtimeMonth','spent','items'];
 for (const f of MONEY_FIELDS){
   assert(destructured.includes(f), f + ' is not removed from the plaintext body');
   assert(sealed.includes(f), f + ' is not in the encrypted money box');
